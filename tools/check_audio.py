@@ -11,7 +11,9 @@ tracks = json.loads((root / "catalog.json").read_text())
 approved = {"367", "369", "381", "383", "385", "387", "395", "396", "409"}
 assert len(tracks) == len(approved) and {t["id"] for t in tracks} == approved
 assert {p.stem for p in (root/"analysis").glob("*.json")} == approved
-assert {p for p in root.rglob("*.mp3")} == {root/t["file"] for t in tracks}
+# The optional local audition is not a library track.
+preview = root / "yard-preview.mp3"
+assert set(root.rglob("*.mp3")) - {preview} == {root/t["file"] for t in tracks}
 assert {r["id"] for r in csv.DictReader((root/"catalog.csv").read_text().splitlines())} == approved
 for t in tracks:
     p = root / t["file"]

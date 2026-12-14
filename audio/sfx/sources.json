@@ -1,0 +1,72 @@
+{
+  "door-open-door-close-set": {
+    "author": "qubodup",
+    "license": "CC0-1.0",
+    "page": "https://opengameart.org/content/door-open-door-close-set",
+    "url": "https://opengameart.org/sites/default/files/qubodup-DoorSet.7z",
+    "sha256": "88502c82451a646fa4bc1b9021a26bbd3441b2850a613784a05336067b11a25d"
+  },
+  "various-sound-effects": {
+    "author": "laleksic",
+    "license": "CC0-1.0",
+    "page": "https://opengameart.org/content/various-sound-effects",
+    "url": "https://opengameart.org/sites/default/files/sounds_8.zip",
+    "sha256": "82c945e5f3c97e4d38dbf18fa27bcea78dbed73b4078c5bbafc04ad89b4096db"
+  },
+  "100-cc0-metal-and-wood-sfx": {
+    "author": "rubberduck",
+    "license": "CC0-1.0",
+    "page": "https://opengameart.org/content/100-cc0-metal-and-wood-sfx",
+    "url": "https://opengameart.org/sites/default/files/100-CC0-wood-metal-SFX.zip",
+    "sha256": "be6eba63b03409ac0c77787a956b1503a7c186403d04aef9725c52644a4b7878"
+  },
+  "75-cc0-breaking-falling-hit-sfx": {
+    "author": "rubberduck",
+    "license": "CC0-1.0",
+    "page": "https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx",
+    "url": "https://opengameart.org/sites/default/files/sfx_breaking_and_falling.zip",
+    "sha256": "e6ee04d91c5f4d30cfda1260d2c9d1faf96fda36319287215fbd07bcb1a80451"
+  },
+  "door-lock-sounds": {
+    "author": "Cough-E",
+    "license": "CC0-1.0",
+    "page": "https://opengameart.org/content/door-lock-sounds",
+    "url": "https://opengameart.org/sites/default/files/DoorLockSounds.zip",
+    "sha256": "c23d31653224d70edfcd086d82f2c3d463756b5a66f576e63ed5b819058ea443"
+  },
+  "glass-break": {
+    "author": "Till Behrend",
+    "license": "CC0-1.0",
+    "page": "https://opengameart.org/content/glass-break",
+    "url": "https://opengameart.org/sites/default/files/glass_breaking.wav",
+    "sha256": "37d29069c885afe3f7ca639293fa679fb6511a6a1e54316f0e403e4493f502b3"
+  },
+  "211146_unfa_another-crowd": {
+    "author": "unfa",
+    "license": "CC0-1.0",
+    "page": "https://commons.wikimedia.org/wiki/File:211146_unfa_another-crowd.flac",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/5/5f/211146_unfa_another-crowd.flac",
+    "sha256": "dd5545d714e11fa21b7d37d3dbc7d4b57efc03a295ea6ffd6f2d216cfe9aa758"
+  },
+  "Cafe_ambiance": {
+    "author": "Marble Toast",
+    "license": "CC0-1.0",
+    "page": "https://commons.wikimedia.org/wiki/File:Cafe_ambiance.ogg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/5/54/Cafe_ambiance.ogg",
+    "sha256": "6360791fdcee1f64638f0fc9abd6d2c7a1aa75fd3d2b80033170a02d025099dc"
+  },
+  "Restaurant_ambience": {
+    "author": "stephan",
+    "license": "Public domain",
+    "page": "https://commons.wikimedia.org/wiki/File:Restaurant_ambience.ogg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/b/b5/Restaurant_ambience.ogg",
+    "sha256": "0aeb1fa7a3d9647d3284e97d9880b6375b54db2eda6a517c64e3bb02ac8a51cc"
+  },
+  "1_minute_at_the_alexa_mall_in_berlin": {
+    "author": "thore",
+    "license": "Public domain",
+    "page": "https://commons.wikimedia.org/wiki/File:1_minute_at_the_alexa_mall_in_berlin.ogg",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/f/fd/1_minute_at_the_alexa_mall_in_berlin.ogg",
+    "sha256": "bb066e130e5d665db57cb5f88e820d053c724d8f777b275213998d2074c6529a"
+  }
+}

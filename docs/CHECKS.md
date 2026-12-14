@@ -10,6 +10,7 @@
 | [План](../Design/layout.cpp) | Експорт координат із C++ відповідає [JSON](../Design/layout.json). В окремій копії перевірено збереження штриха, перезавантаження, скасування й повтор | У браузері. Окремо перевірити F3 у UE |
 | [Моделі](../Art/verify.py) | У Blender 4.3.2 повторно імпортовано 6 FBX, звірено розміри, кольори вершин і трикутники. У .blend є три текстури 512×512 | Імпорт у UE та шейдери очікують перевірки |
 | [Музика](../tools/check_audio.py) | 9 треків, контрольні суми, теги, формат, тривалість і часові шкали узгоджені | Автономний аудіокаталог |
+| [Звуки двору](../tools/check_sfx.py) | 73 WAV з 10 джерел, канали, частота, петлі й контрольні суми | Перевірка файлів і налаштувань мікшера |
 | [Інсталятор](../Tests/install.py) | Перевірено два варіанти структури ZIP, некоректні шляхи та захист наявної теки | Використано тестові файли. Встановлення Epic не виконувалося |
 
 ## Як повторити
@@ -23,6 +24,7 @@ g++ -std=c++17 -O3 -Wall -Wextra Tests/routes.cpp -o work/routes && work/routes
 g++ -std=c++17 Design/layout.cpp -o work/layout && work/layout | cmp - Design/layout.json
 python3 Tests/install.py
 python3 tools/check_audio.py
+python3 tools/check_sfx.py
 blender -b --factory-startup --python-exit-code 1 -P Art/verify.py
 ```
 
