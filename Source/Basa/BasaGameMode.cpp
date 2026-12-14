@@ -223,6 +223,14 @@ void ABasaGameMode::Tick(float DeltaSeconds)
         Grip.orientationY=PC->GetInputAnalogKeyState(EKeys::Gamepad_RightY);
         Grip.leftPressure=PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftTriggerAxis);
         Grip.rightPressure=PC->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis);
+        const FKey NextKey = I ? EKeys::I : EKeys::T;
+        const FKey SignalKey = I ? EKeys::N : EKeys::V;
+        const bool PadNext = PC->WasInputKeyJustPressed(EKeys::Gamepad_DPad_Right);
+        const bool PadSignal = PC->IsInputKeyDown(EKeys::Gamepad_DPad_Up);
+        Grip.pipeNext = PadNext || Keyboard->WasInputKeyJustPressed(NextKey);
+        Grip.signal = PadSignal || Keyboard->IsInputKeyDown(SignalKey);
+        PadUsed |= PadNext || PadSignal;
+        KeysUsed |= Keyboard->WasInputKeyJustPressed(NextKey) || Keyboard->IsInputKeyDown(SignalKey);
         const FKey GripKey=I?EKeys::U:EKeys::E;
         auto& Physical = PhysicalGrips[I];
         Physical = Grip;
@@ -277,7 +285,7 @@ void ABasaGameMode::Tick(float DeltaSeconds)
         for (int32 I = 0; I < basa::Players; ++I)
         {
             Pads[I]->SetViewTarget(MapOpen ? MapView.Get() : PlayView.Get());
-            Pending[I] = 0; GripPending[I]=false;
+            Pending[I] = 0; GripPending[I]=false; PipeNextPending[I]=false;
             HeldOnMapClose[I] = MapOpen ? 0 : Input[I].keys;
         }
         return;
@@ -332,18 +340,23 @@ void ABasaGameMode::Tick(float DeltaSeconds)
         Door.suspendInput();
         Suspended=!Suspended;
         GripPending[0]=GripPending[1]=false;
+        PipeNextPending[0]=PipeNextPending[1]=false;
         return;
     }
     if(Suspended) return;
     for (int32 I = 0; I < basa::Players; ++I) {
         Pending[I] |= Pressed[I]; GripPending[I]|=Grips[I].engage;
+        PipeNextPending[I] |= Grips[I].pipeNext;
     }
     Accumulator+=FMath::Min(DeltaSeconds,.2f);
     while(Accumulator>=basa::Dt)
     {
         basa::Pad Step[2]={Input[0],Input[1]};
         for(int I=0;I<2;I++){Step[I].keys|=Pending[I];Pending[I]=0;}
-        for(int I=0;I<2;++I){ Grips[I].engage=GripPending[I]; GripPending[I]=false; }
+        for(int I=0;I<2;++I){
+            Grips[I].engage=GripPending[I]; GripPending[I]=false;
+            Grips[I].pipeNext=PipeNextPending[I]; PipeNextPending[I]=false;
+        }
         const basa::StreetAction Before[]={Street.tasks[0].action,Street.tasks[1].action};
         const int PrevPeeker=Door.peeker, PrevOwner=Door.owner, PrevStage=Door.stage;
         const bool WasLocked=Door.locked, WasOpen=Door.open;

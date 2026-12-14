@@ -57,5 +57,17 @@ int main() {
     world.station=true;assert(world.clear(8,16.3f,8,14));
     for(int t=0;t<40;++t)world.move(p,0,-.08f);
     assert(DoorInteraction::inside(p));
+    // A headache slows only the affected player's positive lock progress.
+    world=Round{};door=DoorInteraction{};street=StreetPlay{};
+    world.p[0].x=8;world.p[0].z=16.5f;
+    door.owner=0;door.selectTarget();
+    pads[0]=pads[1]={};grips[0]=grips[1]={};
+    grips[0].orientationX=std::cos(door.targetAngle);
+    grips[0].orientationY=std::sin(door.targetAngle);
+    grips[0].leftPressure=grips[0].rightPressure=door.targetPressure;
+    street.pipe.players[1].headacheTicks=120;
+    go();const float usual=door.progress;
+    door.progress=0;street.pipe.players[0].headacheTicks=120;
+    go();assert(usual>0 && std::abs(door.progress-.75f*usual)<.00001f);
     std::puts("door: two players, peek/release, lock, triggers, passage, walls, occupancy, station passed");
 }

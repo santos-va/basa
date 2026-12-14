@@ -38,6 +38,25 @@ int main() {
         task.finish(Outcome::Cancelled);quiet(10);
     }
 
+    // Stable contact isolates travel cues from the independent angle/pressure clicks.
+    for (auto action : {StreetAction::SmokeBreak,StreetAction::Grinder}) {
+        StreetHapticCues hand;
+        StreetTask task;
+        Grip physical;
+        task.start(action);
+        task.targetPressure=.5f;
+        physical.leftPressure=physical.rightPressure=.5f;
+        physical.orientationX=1.f;
+        hand.step(task,physical,person);
+        int clicks=0;
+        for(int mark=1;mark<=7;++mark) {
+            task.progress=mark*.125f;
+            if(hand.step(task,physical,person).milliseconds) ++clicks;
+            assert(!hand.step(task,physical,person).milliseconds);
+        }
+        assert(clicks==(action==StreetAction::SmokeBreak?7:1));
+    }
+
     StreetHapticCues cues;
     StreetTask floor;
     floor.start(StreetAction::Floor);
