@@ -37,8 +37,10 @@ def install(archive, target):
                 if link.is_absolute() or '..' in resolved.parts or not resolved.is_relative_to(PurePosixPath(prefix)):
                     raise ValueError('Archive link points outside engine')
         version=json.loads(z.read(config))
-        if (version['MajorVersion'],version['MinorVersion'])!=(5,6):
-            raise ValueError('Basa.uproject targets UE 5.6.x')
+        project=Path(__file__).resolve().parents[2]/'Basa.uproject'
+        expected=json.loads(project.read_text())['EngineAssociation']
+        if f"{version['MajorVersion']}.{version['MinorVersion']}"!=expected:
+            raise ValueError(f'Basa.uproject targets UE {expected}.x')
         size=sum(e.file_size for e in entries)
         free=shutil.disk_usage(target.parent).free
         if size>free:

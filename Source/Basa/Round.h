@@ -1,9 +1,11 @@
 #pragma once
+#include "DoorGeometry.h"
 
 // Portable simulation. Metres, seconds, Y up. The host samples both pads before each tick.
 namespace basa {
 constexpr int Players=2, Patrols=4, Caches=5, Rate=60;
 constexpr float Dt=1.f/Rate;
+constexpr float PatrolRadius=4.5f;
 inline float sq(float x){return x*x;}
 inline float dist(float x,float z,float a,float b){return sq(x-a)+sq(z-b);}
 inline float clamp(float x,float a,float b){return x<a?a:x>b?b:x;}
@@ -25,13 +27,14 @@ constexpr int Boxes=sizeof(Map)/sizeof(Box);
 struct Point {float x,z;};
 constexpr Point Loot[]={{-10,5},{10,5},{0,-4},{-7,-14},{7,-14}};
 constexpr Point Exit={0,-17};
-enum Key {Use=1,Smoke=2,Stun=4,Jump=8,Camera=16};
+enum Key {Use=1,Smoke=2,Stun=4,Jump=8};
 enum Action {None,Take,Hide,Leave,Finish,Wait};
-struct Pad {float x,z,turn,tilt; int keys;};
+struct Pad {float x,z; int keys;};
 struct Person {
-    float x,z,y=0,vy=0,yaw=0,pitch=0,alert=0,smoke=0,stunned=0,shield=0;
+    float x,z,y=0,vy=0,facingX=0,facingZ=-1;
+    float alert=0,smoke=0,stunned=0,shield=0;
     int score=0,locker=-1,previous=0;
-    bool third=false,done=false;
+    bool done=false;
 };
 struct Cloud {float x=0,z=0,left=0;};
 struct Drone {float x=0,z=0,disabled=0;int paused=0;};
@@ -56,7 +59,7 @@ inline bool wallBetween(float x,float z,float u,float v,float height=0,float r=0
     return false;
 }
 struct Round {
-    bool coop=true,station=true;
+    bool coop=true,station=false, hasStreetDoor=false, streetDoorOpen=false;
     int tick=0,result=0; // 1/2 player, 3 team, 4 draw
     Person p[Players]={{-1.25f,16},{1.25f,16}};
     Drone bots[Patrols]{};
@@ -73,8 +76,20 @@ struct Round {
         }
         return false;
     }
+    bool roomBetween(float x,float z,float u,float v) const {
+        return hasStreetDoor && !station && DoorGeometry::hits(streetDoorOpen,[&](float l,float r,float back,float front){
+            float enter=0, leave=1;
+            return slab(x,u-x,l,r,enter,leave) && slab(z,v-z,back,front,enter,leave);
+        });
+    }
+    bool roomBlocks(float x,float z) const {
+        constexpr float radius=.32f;
+        return hasStreetDoor && !station && DoorGeometry::hits(streetDoorOpen,[&](float l,float r,float back,float front){
+            return x>l-radius && x<r+radius && z>back-radius && z<front+radius;
+        });
+    }
     bool clear(float x,float z,float u,float v) const {
-        return !obscured(x,z,u,v) && !wallBetween(x,z,u,v);
+        return !roomBetween(x,z,u,v) && !obscured(x,z,u,v) && !wallBetween(x,z,u,v);
     }
     void patrol(){
         for(int i=0;i<Patrols;i++){
@@ -127,8 +142,10 @@ struct Round {
     void move(Person& a,float dx,float dz){
         float floor=0;
         for(auto& b:Map)if(a.y<b.h-.001f && inside(b,a.x+dx,a.z,.32f)){dx=0;break;}
+        if(roomBlocks(a.x+dx,a.z)) dx=0;
         a.x+=dx;
         for(auto& b:Map)if(a.y<b.h-.001f && inside(b,a.x,a.z+dz,.32f)){dz=0;break;}
+        if(roomBlocks(a.x,a.z+dz)) dz=0;
         a.z+=dz;
         for(auto& b:Map)if(inside(b,a.x,a.z,.32f) && b.h>floor)floor=b.h;
         a.vy-=(low()?5.f:16.f)*Dt;
@@ -147,14 +164,12 @@ struct Round {
             a.stunned=clamp(a.stunned-Dt,0,5);
             a.shield=clamp(a.shield-Dt,0,8);
             a.smoke=clamp(a.smoke-Dt,0,12);
-            if(pressed[i]&Camera)a.third=!a.third;
-            if(a.done || a.stunned>0)continue;
-            a.yaw+=k.turn*Dt*2.7f;a.pitch=clamp(a.pitch+k.tilt*Dt*1.7f,-1.15f,1.15f);
-            if(a.locker>=0)continue;
+            if(a.done || a.stunned>0 || a.locker>=0)continue;
             if((pressed[i]&Jump) && a.vy==0)a.vy=6;
-            float c=__builtin_cosf(a.yaw),s=__builtin_sinf(a.yaw);
-            float speed=4.8f*Dt/clamp(__builtin_sqrtf(sq(k.x)+sq(k.z)),1,2);
-            move(a,(k.x*c-k.z*s)*speed,(k.z*c+k.x*s)*speed);
+            // Both inputs use the axes of the shared view: +x right, -z up.
+            if(k.x!=0 || k.z!=0){a.facingX=k.x;a.facingZ=k.z;}
+            const float speed=4.8f*Dt/clamp(__builtin_sqrtf(sq(k.x)+sq(k.z)),1,2);
+            move(a,k.x*speed,k.z*speed);
             if((pressed[i]&Smoke) && a.smoke<=0){fog[i]={a.x,a.z,4};a.smoke=12;}
         }
         // Resolve commands from the same world snapshot. Alternate priority on exact ties.
@@ -177,8 +192,8 @@ struct Round {
         for(auto& a:p){
             bool seen=false;
             if(!a.done && a.locker<0 && a.shield<=0)for(auto& d:bots){
-                if(d.disabled<=0 && dist(d.x,d.z,a.x,a.z)<sq(4.5f) &&
-                   !obscured(a.x,a.z,d.x,d.z) && !wallBetween(a.x,a.z,d.x,d.z,a.y)){
+                if(d.disabled<=0 && dist(d.x,d.z,a.x,a.z)<sq(PatrolRadius) &&
+                   !roomBetween(a.x,a.z,d.x,d.z) && !obscured(a.x,a.z,d.x,d.z) && !wallBetween(a.x,a.z,d.x,d.z,a.y)){
                     seen=true;break;
                 }
             }

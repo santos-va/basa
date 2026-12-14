@@ -1,0 +1,146 @@
+#include "BasaGameMode.h"
+#include "Engine/Canvas.h"
+#include "Engine/Engine.h"
+#include "Engine/StaticMeshActor.h"
+
+namespace {
+const TCHAR* ActivityName(basa::StreetAction Action)
+{
+    using A=basa::StreetAction;
+    switch(Action) {
+        case A::Floor:return TEXT("Підлога пливе");
+        case A::Drawer:return TEXT("Шухляда");
+        case A::SmokeBreak:return TEXT("Перекур");
+        case A::Grinder:return TEXT("Гріндер");
+        case A::Screen:return TEXT("Сіточка");
+        default:return TEXT("");
+    }
+}
+}
+
+// The sliding pickup follows the mission clock and rests when the deck is idle.
+void ABasaGameMode::UpdateStreetProp()
+{
+    if(Game.station) return;
+    if(!SlipObject.IsValid())
+        SlipObject=Object("Box","Amber",WorldPosition(-1.25f,10.12f,.76f),FVector(22,17,14));
+    const basa::StreetTask* Active=nullptr;
+    for(const auto& T:Street.tasks)
+        if(T.action==basa::StreetAction::Floor) Active=&T;
+    float Slide=Active?Active->slide:0.f;
+    float Height=.76f;
+    bool Held=false;
+    if(Active && Active->bass>.42f) Height+=FMath::Sin(Active->ticks*1.1f)*.018f*Active->bass;
+    if(!Active)
+        for(const auto& T:Street.tasks)
+            if(T.messageTime>0 && T.lastAction==basa::StreetAction::Floor)
+            {
+                if(T.outcome==basa::Outcome::Dropped){ Slide=1.15f;Height=.12f; }
+                Held|=T.outcome==basa::Outcome::Success;
+            }
+    SlipObject->SetActorHiddenInGame(Held);
+    SlipObject->SetActorLocation(WorldPosition(-1.25f+.78f*Slide,10.12f,Height));
+    const FName Finishes[]={"Sand","Fog","Steel","Ice"};
+    const FVector Sizes[]={{38,62,18},{22,22,22},{28,28,12},{12,32,8}};
+    for(int K=0;K<4;++K)
+    {
+        const auto& Spot=basa::StreetSpots[K+1];
+        const basa::StreetTask* T=nullptr;
+        for(const auto& PlayerTask:Street.tasks)
+            if(PlayerTask.action==Spot.action || (PlayerTask.lastAction==Spot.action && PlayerTask.messageTime>0)) T=&PlayerTask;
+        float Amount=T?T->progress:0.f;
+        if(T && T->action==basa::StreetAction::None)
+            Amount=T->outcome==basa::Outcome::Success?1.f:0.f;
+        if(!StationPieces[K].IsValid())
+        {
+            StationPieces[K]=Object(K==1?"Ball":"Box",Finishes[K],WorldPosition(Spot.position.x,Spot.position.z,1.f),Sizes[K]);
+            DressStreetPiece(StationPieces[K].Get(),Spot.action);
+        }
+        auto* Piece=StationPieces[K].Get();
+        float X=Spot.position.x, Z=Spot.position.z, Y=1.08f, Yaw=0.f;
+        switch(Spot.action)
+        {
+            case basa::StreetAction::Drawer: Z+=.55f*Amount;break;
+            case basa::StreetAction::SmokeBreak: Y+=Amount*.85f;Piece->SetActorHiddenInGame(Amount<.02f);break;
+            case basa::StreetAction::Grinder: Yaw=Amount*300.f;break;
+            case basa::StreetAction::Screen: X+=FMath::Sin(Amount*9.f)*.21f;break;
+            default:break;
+        }
+        Piece->SetActorLocationAndRotation(WorldPosition(X,Z,Y),FRotator(0,Yaw,0));
+    }
+}
+
+void ABasaHUD::DrawStreetHUD(const ABasaGameMode& Mode,float Scale)
+{
+    const auto& Street=Mode.StreetState();
+    const float W=Canvas->SizeX,H=Canvas->SizeY;
+    const FLinearColor Ink(.018f,.028f,.047f,.95f),White(1,1,1),Mint(.3f,1,.69f),Orange(1,.52f,.18f);
+    auto Text=[&](const FString& S,float X,float Y,float Width,float Height,FLinearColor Color) {
+        float TW=0,TH=0;
+        GetTextSize(S,TW,TH,GEngine->GetMediumFont());
+        if(TW>0 && TH>0) DrawText(S,Color,X,Y,GEngine->GetMediumFont(),FMath::Min(Width/TW,Height/TH));
+    };
+    if(Mode.IsMapOpen()) {
+        for(const auto& Spot:basa::StreetSpots)
+        {
+            const FVector At=Project(Mode.WorldPosition(Spot.position.x,Spot.position.z,1.3f));
+            const FString Title=ActivityName(Spot.action);
+            const float Span=(18+Title.Len()*7.f)*Scale;
+            DrawRect(Ink,At.X-Span/2,At.Y,Span,18*Scale);
+            Text(Title,At.X-Span/2+3*Scale,At.Y+Scale,Span-6*Scale,15*Scale,Mint);
+        }
+        const FVector DoorAt=Project(Mode.WorldPosition(basa::DoorInteraction::CenterX,basa::DoorInteraction::FrontZ,1.3f));
+        DrawRect(Ink,DoorAt.X-27*Scale,DoorAt.Y,54*Scale,18*Scale);
+        Text(TEXT("Двері"),DoorAt.X-22*Scale,DoorAt.Y+Scale,44*Scale,15*Scale,Mint);
+        return;
+    }
+    for(int I=0;I<2;++I) {
+        if(DrawDoorHUD(Mode,I,Scale)) continue;
+        const auto& Task=Street.tasks[I];
+        const auto Near=Street.nearby(Mode.State().p[I]);
+        const float Left=W*.5f*I+8*Scale, Width=FMath::Min(W*.5f-16*Scale,430.f*Scale);
+        const float Bottom=H-66.f*Scale;
+        if(Task.action==basa::StreetAction::None) {
+            if(Task.messageTime<=0 && Near==basa::StreetAction::None) continue;
+            DrawRect(Ink,Left,Bottom-27*Scale,Width,25*Scale);
+            FString Hint;
+            if(Task.messageTime>0) {
+                Hint=Task.outcome==basa::Outcome::Success?TEXT("Виконано"):
+                    Task.outcome==basa::Outcome::Dropped?TEXT("Предмет впав · спробуй ще"):TEXT("Дію скасовано");
+            } else {
+                const bool Completed=(Street.finished[I] & (1u<<static_cast<unsigned>(Near)))!=0;
+                Hint=FString::Printf(TEXT("L3+R3 / %s   %s%s"),I?TEXT("U"):TEXT("E"),ActivityName(Near),
+                    Completed?TEXT(" · повторити"):TEXT(""));
+            }
+            Text(Hint,Left+7*Scale,Bottom-23*Scale,Width-14*Scale,16*Scale,Mint);
+            continue;
+        }
+        const float Top=Bottom-102*Scale;
+        DrawRect(Ink,Left,Top,Width,100*Scale);
+        Text(FString::Printf(TEXT("%s    ·    L3+R3 / %s   Відпустити"),ActivityName(Task.action),I?TEXT("U"):TEXT("E")),
+            Left+8*Scale,Top+5*Scale,Width-16*Scale,16*Scale,White);
+        auto Meter=[&](float x,float y,float width,float value,float goal,float tolerance) {
+            DrawRect(FLinearColor(.18f,.21f,.27f),x,y,width,8*Scale);
+            const float Lo=FMath::Clamp(goal-tolerance,0.f,1.f),Hi=FMath::Clamp(goal+tolerance,0.f,1.f);
+            DrawRect(Mint,x+width*Lo,y,width*(Hi-Lo),8*Scale);
+            DrawRect(White,x+width*FMath::Clamp(value,0.f,1.f)-Scale,y-2*Scale,2*Scale,12*Scale);
+        };
+        if(Task.action==basa::StreetAction::Floor) {
+            Text(TEXT("Лівий стік: уперед до столу, вбік проти крену"),Left+8*Scale,Top+25*Scale,Width-16*Scale,15*Scale,White);
+            Meter(Left+10*Scale,Top+49*Scale,Width-20*Scale,(Task.tilt+1)*.5f,.5f,.23f);
+            const FString Hint=Mode.State().p[I].z<11.36f?(Task.ticks<195?TEXT("Увага · скоро увімкнеться саб"):TEXT("L2 + R2   Перехопити предмет")):
+                FString::Printf(TEXT("Наступний поштовх  %s      Предмет  %d%%"),Task.warning>.2f?TEXT("→"):Task.warning<-.2f?TEXT("←"):TEXT("·"),FMath::RoundToInt(Task.slide*100));
+            Text(Hint,Left+8*Scale,Top+69*Scale,Width-16*Scale,16*Scale,Orange);
+        } else {
+            const FVector2D Center(Left+36*Scale,Top+60*Scale);
+            auto Pointer=[&](float Angle,FLinearColor C,float Length,float Stroke) {
+                DrawLine(Center.X,Center.Y,Center.X+FMath::Cos(Angle)*Length*Scale,Center.Y-FMath::Sin(Angle)*Length*Scale,C,Stroke*Scale);
+            };
+            Pointer(Task.targetAngle,Mint,25,5); Pointer(Task.requestedAngle,White,21,2);
+            const float X=Left+73*Scale, Room=Width-83*Scale;
+            Text(TEXT("Правий стік · кут     L2 + R2 · тиск"),X,Top+26*Scale,Room,16*Scale,White);
+            Meter(X,Top+52*Scale,Room,Task.pressure,Task.targetPressure,.13f);
+            Text(FString::Printf(TEXT("Готовність %d%%"),FMath::RoundToInt(Task.progress*100)),X,Top+72*Scale,Room,15*Scale,Mint);
+        }
+    }
+}

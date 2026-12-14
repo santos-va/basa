@@ -1,27 +1,26 @@
 # BASA на Unreal Engine 5
 
-Ціль першої збірки — UE 5.6.x для Linux x86-64. Це вибір для розробки. Збірку Unreal, запуск редактора та імпорт матеріалів ще не перевірено. Підготовлено C++-проєкт у [Basa.uproject](../Basa.uproject). Він запускає ігровий режим на вбудованій карті Entry й розставляє об’єкти при старті раунду. У редакторі до Play рівень порожній.
+BASA зібрано на Linux x86-64 з UE 5.8.0. На карті Entry ігровий режим при запуску створює двір або станцію. Раунд за замовчуванням — кооперація в нічному дворі. Поточний огляд зверху є прототипом тактичної мапи. Вигляд основної сцени власник визначає за окремим референсом. [Перевірки гри](CHECKS.md)
 
 ## Установлення та запуск
 
 ### Якщо редактор уже встановлено
 
-Виконуйте з кореня репозиторію. Якщо шлях невідомий, знайдіть виконуваний файл і вкажіть каталог над Engine. Перевірте, що `preflight.py` бачить редактор та показує 5.6.x. Для іншої версії спочатку звірте сумісність і за потреби оновіть Basa.uproject, файли Target.cs та перевірку версії у start.sh в окремій гілці.
+З кореня репозиторію виконайте одну команду.
 
 ```bash
-find "$HOME" /opt /mnt /media -path '*/Engine/Binaries/Linux/UnrealEditor' -print 2>/dev/null
-export UE_ROOT="/шлях/до/теки/що/містить/Engine"
-python3 tools/preflight.py
-bash tools/unreal/start.sh
+./tools/unreal/start.sh
 ```
+
+Скрипт знаходить зареєстрований редактор потрібної версії через Linux-конфігурацію Epic. Для незареєстрованої збірки задайте `UE_ROOT` як каталог, що містить Engine. Для діагностики виконайте `python3 tools/preflight.py` з цією змінною. [Версія проєкту](../Basa.uproject)
 
 ### Якщо встановлення потрібне на іншому ПК
 
 Використовуйте [офіційну Linux-збірку Epic](https://www.unrealengine.com/en-US/linux) з облікового запису власника ліцензії. Паролі та ключі не передавати в чат чи репозиторій. Скрипт розпаковує офіційний ZIP у новий каталог після перевірки версії й доступного місця. Потрібне додаткове місце під DDC, шейдери й тимчасові файли. Перевірка структури архіву не встановлює його автентичність.
 
 ```bash
-export UE_ROOT="/path/to/new/UE_5.6"
-python3 tools/unreal/install.py /path/to/Linux_Unreal_Engine_5.6.zip "$UE_ROOT"
+export UE_ROOT="/path/to/new/UE_5.8"
+python3 tools/unreal/install.py /path/to/Linux_Unreal_Engine_5.8.zip "$UE_ROOT"
 python3 tools/preflight.py
 bash tools/unreal/start.sh
 ```
@@ -32,7 +31,18 @@ bash tools/unreal/start.sh
 
 ## Керування
 
-Для першого тесту підійде Standalone Game на одному ПК. Режим створює другого локального гравця. У лобі кнопки ліворуч і праворуч перемикають кооперацію та дуель, вгору і вниз — станцію й двір. Кнопка A або Enter починає раунд. Лівий стік відповідає за рух, правий за огляд. X активує схованку, модуль чи вихід, B дає дим, Y оглушує одиночну ціль, A дозволяє стрибати, R3 змінює камеру. Start або P перемикає паузу раунду, Y або Home на паузі повертає до меню. Фізичне призначення контролерів треба перевірити на ПК. Автоматична пауза при відключенні контролера перевірена тільки у [вебверсії](PROTOTYPE.md).
+На одному ПК два локальні гравці ділять один екран. У лобі ліворуч і праворуч перемикають кооперацію й дуель, вгору та вниз змінюють локацію. A (× на DualSense) або Enter починає раунд. Обидва ліві стіки рухають героїв у напрямку на екрані. На одній клавіатурі Migill використовує WASD, Sproot — стрілки.
+
+| Дія | Геймпад | Migill | Sproot |
+|---|---|---|---|
+| Модуль, схованка, вихід | X / □ | F | J |
+| Дим | B / ○ | G | K |
+| Оглушення | Y / △ | R | L |
+| Стрибок | A / × | Пробіл | M |
+| Мапа | View / Select | Tab | Tab |
+| Пауза | Start / Options | P | P |
+
+З паузи Y або Home повертає до меню. У кооперації зберіть п’ять модулів на двох і підтвердіть вихід кожним героєм. У дуелі потрібні три особисті модулі й вихід. [Повні правила](PROTOTYPE.md#перший-раунд)
 
 [Ігрове ядро](../Source/Basa/Round.h) обчислює стан кроками 1/60 с. Персонажі рухаються за спільними правилами обох прототипів. У UE для окремої проби Chaos чотири кульки біля краю мапи отримують симуляцію фізики. Слабка гравітація стосується стрибків героїв. Моделі героїв статичні до отримання готових записів руху. Локації поки мають спільний план. Оформлення, кольори та гравітація різняться.
 
@@ -52,11 +62,35 @@ work/layout > Design/layout.json
 
 ![Пробні моделі BASA у Blender](../Art/BasaKit.png)
 
-[Вихідна сцена](../Art/build.py) відтворює двох героїв, патруль, модуль, контейнер і схованку. Експорт у Art/Generated включає FBX, майстер-файл BasaKit.blend, розміри й кількість трикутників у manifest.json та три текстури 512×512 із каналами яскравості, шорсткості й металевості. [Скрипт імпорту](../tools/unreal/import_kit.py) призначений для створення дев’яти матеріалів Unreal, зокрема матеріалу з кольорами вершин. Наявні ресурси не перезаписує. Процедурний комплект створено для BASA без купівлі сторонніх ресурсів. Для відтворення в чистій копії використати наступні команди.
+[Вихідна сцена](../Art/build.py) відтворює двох героїв, патруль, модуль, контейнер і схованку. Експорт у Art/Generated включає FBX, майстер-файл BasaKit.blend, розміри й кількість трикутників у manifest.json та три текстури 512×512 із каналами яскравості, шорсткості й металевості. [Скрипт імпорту](../tools/unreal/import_kit.py) призначений для створення дев’яти матеріалів Unreal, зокрема матеріалу з кольорами вершин. Повторний імпорт зберігає наявні моделі та графи матеріалів. Для матеріалів інстансів імпортер доповнює потрібний прапорець перед пакуванням. Процедурний комплект створено для BASA без купівлі сторонніх ресурсів. Для відтворення в чистій копії використати наступні команди.
 
 ```bash
 blender -b --factory-startup --python-exit-code 1 -P Art/build.py
 blender -b --factory-startup --python-exit-code 1 -P Art/verify.py -- --preview
 ```
 
-На робочій станції слід звірити напрям обличчя, імпорт кольорів вершин, фактичний масштаб, доступність усіх матеріалів та обидві камери в русі. Перевірити видимість міток F3. Після цього провести [окремі заміри](PERFORMANCE.md) із двома гравцями.
+Для наступного художнього проходу звірити з референсом силуети і масштаб героїв. Для гри з другом перевірити обидва фізичні геймпади у кооперації та дуелі. [План вимірювань](PERFORMANCE.md)
+
+## Native runtime contract
+
+The Linux Game and Editor targets use the UE 5.8 build rules. Entry starts `ABasaGameMode`. It owns the fixed-step round, the two local controllers, the shared camera, pending button edges and lobby/pause state. Each controller supplies its own gamepad input. Keyboard bindings for both slots are read from the primary controller. Only the primary HUD draws the clock, scores, contextual actions and player markers. Tab or View toggles a separate tactical camera from the lobby, a live round or pause. While open, simulation and Chaos stop. Closing the map restores the previous game state and requires a fresh press for actions held during the transition. [Game mode](../Source/Basa/BasaGameMode.cpp) · [Registration and viewport configuration](../Config/DefaultEngine.ini)
+
+`FrameArena` fits an orthographic camera at 60° to the projected map bounds and reserves room for the HUD. `BuildRoom` translates the canonical metre layout to Unreal centimetres, creates the scene and disposes of the previous room on a location switch or restart. `SyncScene` updates meshes from the round every tick. Paths and patrol line-of-sight use the full simulation geometry, including along the visually lowered foreground wall. [Scene](../Source/Basa/BasaScene.cpp) · [Round](../Source/Basa/Round.h)
+
+`start.sh` uses an explicit `UE_ROOT` first, then an installation registered with Epic for the series in `Basa.uproject`. It builds the Editor target, imports the original kit under `Content/Basa`, and starts a windowed game. A missing editor, different version, failed build or failed import stops launch with an error. Generated assets, logs and packaged binaries are local. `install.py` validates the same version before extracting a supplied Linux archive. [Launcher](../tools/unreal/start.sh) · [Importer](../tools/unreal/import_kit.py) · [Installer](../tools/unreal/install.py) · [Installer checks](../Tests/install.py)
+
+### Автономна Linux-збірка
+
+Після збірки модулів та імпорту комплекту можна зібрати гру для запуску без редактора. Задайте `UE_ROOT` і виконайте з кореня проєкту. Виконуваний файл і його ресурси мають залишатися в одній структурі тек. [BuildCookRun у документації Epic](https://dev.epicgames.com/documentation/unreal-engine/build-operations-cooking-packaging-deploying-and-running-projects-in-unreal-engine)
+
+```bash
+"$UE_ROOT/Engine/Build/BatchFiles/RunUAT.sh" BuildCookRun \
+  -project="$PWD/Basa.uproject" -platform=Linux -clientconfig=Development \
+  -build -cook -map=/Engine/Maps/Entry -stage -pak -archive \
+  -archivedirectory="$PWD/work/playable" -nop4 -utf8output -unattended
+./work/playable/Linux/Basa.sh -windowed -ResX=1600 -ResY=900
+```
+
+The Unreal courtyard now includes a bass-driven balance and catch mission plus four analog object interactions. [Street mission, gamepad and keyboard controls](STREET.md)
+
+The Blender studio, characters, guest meshes and courtyard camera are documented in the [studio integration guide](STUDIO-PIPELINE.md).

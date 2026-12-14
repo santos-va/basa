@@ -11,7 +11,7 @@ with TemporaryDirectory() as tmp:
     for i,(prefix,bad) in enumerate([('',''),('Linux/',''),('','../escape'),('','/bad')]):
         archive=root/'test.zip'
         with zipfile.ZipFile(archive,'w') as z:
-            z.writestr(prefix+'Engine/Build/Build.version','{"MajorVersion":5,"MinorVersion":6}')
+            z.writestr(prefix+'Engine/Build/Build.version','{"MajorVersion":5,"MinorVersion":8}')
             z.writestr(prefix+'Engine/Binaries/Linux/UnrealEditor',b'fixture only')
             z.writestr(prefix+'Engine/Build/BatchFiles/Linux/Build.sh',b'fixture only')
             if bad:z.writestr(bad,'bad')

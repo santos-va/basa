@@ -19,7 +19,7 @@ function block(p,x,y,z,w,h,d,c,lit=false){
     const o=mesh(boxGeo,material(c,lit),p,x,y,z);o.scale.set(w,h,d);return o;
 }
 function batch(p){
-    // Bake static vertex colours once. Both cameras share the same two opaque batches.
+    // Bake the static vertex colours once per group of visible geometry.
     p.updateMatrixWorld(true);
     for(const lit of [false,true]){
         const chunks=[];
@@ -67,12 +67,15 @@ function sky(scene,station,rand){
     const stars=[];
     for(let i=0;i<3800;i++){
         const a=rand()*2*PI,u=rand(),r=Math.sqrt(1-u*u)*120;
-        stars.push(r*Math.sin(a),120*u,r*Math.cos(a));
+        const x=r*Math.sin(a),y=120*u,z=r*Math.cos(a);
+        stars.push(x,y,z);
+        if(station)stars.push(-x,-y,-z);
     }
     const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(stars,3));
-    scene.add(new T.Points(geo,new T.PointsMaterial({color:0xc2dcff,size:.23,fog:false})));
+    const starMaterial=new T.PointsMaterial({color:0xc2dcff,size:.23,fog:false});
+    scene.add(new T.Points(geo,starMaterial));
     if(!station){const moon=mesh(orb,new T.MeshBasicMaterial({color:0xffecc8,fog:false}),scene,48,35,-86);
-        moon.scale.setScalar(5);return;}
+        moon.scale.setScalar(5);return starMaterial;}
     const planet=mesh(new T.SphereGeometry(28,80,54),new T.ShaderMaterial({
         vertexShader:'varying vec3 v;void main(){v=normal;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
         fragmentShader:`varying vec3 v;
@@ -95,6 +98,7 @@ function sky(scene,station,rand){
         const m=mesh(new T.RingGeometry(r,r+w,144),new T.MeshBasicMaterial({color:0xffceb7,side:T.DoubleSide,transparent:true,opacity:o,fog:false}),ring);
         m.rotation.x=PI/2;
     }
+    return starMaterial;
 }
 function hero(i){
     const g=new T.Group(),c=i?peach:blue;
@@ -115,14 +119,16 @@ function hero(i){
         mesh(orb,material(dark),g,0,1.53,0).scale.set(.32,.33,.32);
         b(0,1.55,-.24,.46,.13,.15,c,true);b(0,1.3,0,.65,.13,.55,steel);
     }
+    b(0,i?1.708:1.85,-.06,.34,.045,.15,c,true);
     batch(g);return g;
 }
 export function create(station,boxes){
-    const scene=new T.Scene(),base=new T.Group();scene.add(base);
+    const scene=new T.Scene(),base=new T.Group(),facade=new T.Group(),cutaway=new T.Group();
+    scene.add(base,facade,cutaway);
     let seed=135;
     const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
     scene.fog=new T.FogExp2(station?0x364669:0x32294d,station?.012:.024);
-    sky(scene,station,rand);
+    const starMaterial=sky(scene,station,rand);
     scene.add(new T.HemisphereLight(0xc3dbff,0x645782,1.5));
     const key=new T.DirectionalLight(station?0xffd0ac:0xffae80,2.1);
     key.position.set(-7,10,-4);scene.add(key);
@@ -142,29 +148,38 @@ export function create(station,boxes){
         for(let j=0;j<4;j++)b(s*(.29+j*.08),.018,6+j*2,.68,.018,.13,white).rotation.y=-s*.48;
     }
     for(const {x,z,w,d,h,type} of boxes){
+        // The tall entrance and south wall face the overhead camera. Reveal the
+        // space behind them during play, preserving the footprint of each obstacle.
+        const cut=type===3 || (type===0 && x===0 && z>0);
+        const solid=(...args)=>block(cut?facade:base,...args);
+        if(cut){
+            const height=type===3?1.1:.32;
+            block(cutaway,x,height/2,z,w,height,d,type===3?steel:dark);
+            block(cutaway,x,height+.02,z+d/2-.08,w,.04,.12,type===3?trim:blue,true);
+        }
         if(type===0){
             if(station || z<0){
-                b(x,.53,z,w,1.06,d,steel);b(x,1.16,z,w+.04,.07,d+.04,blue,true);
-                for(let j=-15;j<=15;j+=3)b(x?x:j,1.95,x?j:z,.18,2.4,.18,dark);
-                b(x,3.15,z,w,.16,d,dark);
+                solid(x,.53,z,w,1.06,d,steel);solid(x,1.16,z,w+.04,.07,d+.04,blue,true);
+                for(let j=-15;j<=15;j+=3)solid(x?x:j,1.95,x?j:z,.18,2.4,.18,dark);
+                solid(x,3.15,z,w,.16,d,dark);
             }else{
-                b(x,4,z,w,8,d,0x59445a);
+                solid(x,4,z,w,8,d,0x59445a);
                 for(let i=-14;i<=14;i+=3)for(let y=2;y<8;y+=3){
                     const xx=x?x-Math.sign(x)*.32:i,zz=x?i:z-.32;
-                    b(xx,y,zz,x?.16:1.55,1.55,x?1.55:.16,dark);
-                    b(xx,y,zz,x?.2:1.32,1.3,x?1.32:.2,rand()>.42?trim:steel,true);
-                    b(xx,y,zz,x?.22:.09,1.5,x?.09:.22,dark);
+                    solid(xx,y,zz,x?.16:1.55,1.55,x?1.55:.16,dark);
+                    solid(xx,y,zz,x?.2:1.32,1.3,x?1.32:.2,rand()>.42?trim:steel,true);
+                    solid(xx,y,zz,x?.22:.09,1.5,x?.09:.22,dark);
                 }
             }
         }else if(type===3){
-            b(x,h/2,z,w,h,d,station?steel:0x724d56);
+            solid(x,h/2,z,w,h,d,station?steel:0x724d56);
             for(const s of [-1,1])for(let i=-4;i<=4;i+=2){
-                b(x+i,3,z+s*1.02,1.9,5.75,.08,station?0x50627b:0x5e3a48);
-                b(x+i,4.52,z+s*1.08,1.4,1.5,.1,dark);
-                b(x+i,4.53,z+s*1.15,1.2,1.27,.1,rand()>.5?trim:0x3e6680,true);
+                solid(x+i,3,z+s*1.02,1.9,5.75,.08,station?0x50627b:0x5e3a48);
+                solid(x+i,4.52,z+s*1.08,1.4,1.5,.1,dark);
+                solid(x+i,4.53,z+s*1.15,1.2,1.27,.1,rand()>.5?trim:0x3e6680,true);
             }
-            b(Math.sign(x)*4,2.5,z,.38,5,d+.5,dark);
-            b(Math.sign(x)*3.78,2.65,z,.055,4.8,d,trim,true);
+            solid(Math.sign(x)*4,2.5,z,.38,5,d+.5,dark);
+            solid(Math.sign(x)*3.78,2.65,z,.055,4.8,d,trim,true);
         }else{
             const locker=type===2,c=locker?blue:trim;
             b(x,h/2,z,w,h,d,dark);
@@ -175,16 +190,26 @@ export function create(station,boxes){
                 for(let j=-1;j<2;j++)b(x,.97+j*.4,z+s*(d/2+.08),w-.65,.085,.035,locker?blue:dark,locker);
                 for(const t of [-1,1])b(x+s*(w/2-.08),h/2,z+t*(d/2-.08),.22,h+.05,.22,steel);
             }
-            if(locker)halo(scene,x,h+.13,z,2,blue);
+            if(locker){
+                for(const offset of [-.25,.25])b(x,h+.02,z+offset,w*.56,.04,.13,blue,true);
+                halo(scene,x,h+.13,z,2,blue);
+            }else{
+                b(x,h+.025,z,w-.18,.05,d-.18,station?0x665752:0x604751);
+                for(const offset of [-.26,.26])b(x+offset*w,h+.07,z,.13,.05,d-.12,steel);
+            }
         }
     }
-    b(0,5.7,9,8.5,1.3,2,steel);b(0,5,9,8,.08,1.9,trim,true);
-    sign(scene,station?'ORBIT   /   07':'BASA   /   07',0,5.73,10.03,5.2,.96);
+    block(facade,0,5.7,9,8.5,1.3,2,steel);block(facade,0,5,9,8,.08,1.9,trim,true);
+    sign(facade,station?'ORBIT   /   07':'BASA   /   07',0,5.73,10.03,5.2,.96);
     b(0,3.3,-17.72,4,.25,.35,gold,true);
     for(const s of [-1,1])b(1.95*s,1.65,-17.72,.13,3.3,.35,gold,true);
     sign(scene,'ВИХІД',0,2.65,-17.45,2.9,.62);
     b(0,.03,-16.83,3,.04,1.3,gold,true);
     if(station){
+        for(const s of [-1,1]){
+            b(s*17.3,-.8,0,3.2,1.1,37.4,dark);
+            b(s*18.6,-.18,0,.3,.28,35.6,steel);
+        }
         for(const s of [-1,1])for(let j=-16;j<=16;j+=8){
             b(s*17,4,j,1.5,8,1.2,dark);
             b(s*16.8,7.3,j,1.7,1.2,1.35,white);
@@ -197,6 +222,20 @@ export function create(station,boxes){
             b(x,y+2,z,.2,4,.2,steel);b(x,y+4,z,.3,.3,.3,red,true);
         }
     }else{
+        // Looking down reveals the roofs beyond the courtyard's two-storey facades.
+        b(0,-.57,0,104,.4,66,0x211f30);
+        for(const s of [-1,1])for(const z of [-12,0,12]){
+            const x=s*20.1;
+            b(x,3.8,z,7,7.6,11.84,0x493b48);
+            b(x,7.65,z,7.2,.22,11.95,0x4d4a57);
+            for(const side of [-1,1]){
+                b(x+3.47*side,7.86,z,.16,.34,11.8,0x625760);
+                b(x,7.86,z+5.86*side,7,.34,.16,0x625760);
+            }
+            b(x+s,8.15,z-2.6,2.1,.86,2.4,steel);
+            for(const offset of [-.6,0,.6])b(x+s+offset,8.6,z-2.6,.24,.05,1.9,dark);
+            b(x-s*1.8,8.04,z+3.4,.46,.75,.46,0x71515a);
+        }
         for(let j=-15;j<=5;j+=5)for(let i=-15;i<=15;i++){
             const y=4.8+.006*i*i;
             b(i,y,j,1.05,.04,.04,dark).rotation.z=i*.012;
@@ -210,35 +249,47 @@ export function create(station,boxes){
             mesh(new T.IcosahedronGeometry(2.1,0),material(0x23505b),scene,i,4.2,-21);
         }
     }
-    batch(base);
+    batch(base);batch(facade);batch(cutaway);
     const car=new T.Group();scene.add(car);
     if(!station){
         block(car,0,.53,0,3.8,.79,1.8,0x934352);block(car,0,1.12,0,2,.63,1.6,dark);
         for(let j of [-1,1])block(car,1.93,.62,j*.65,.1,.23,.39,0xffe6aa,true);
     }
     const heroes=[hero(0),hero(1)];scene.add(...heroes);
+    const feet=heroes.map((_,i)=>{
+        const ring=mesh(new T.RingGeometry(.53,.69,28),material(i?peach:blue,true),scene);
+        ring.rotation.x=-PI/2;
+        return ring;
+    });
     const drones=Array.from({length:4},()=>{
         const g=new T.Group();scene.add(g);
         block(g,0,0,0,.78,.48,.66,dark);block(g,0,.23,0,.83,.15,.65,white);
         for(const s of [-1,1])block(g,s*.58,.07,0,.29,.23,.73,steel);
-        const eye=block(g,0,.02,0,.82,.1,.71,red,true),glow=halo(g,0,0,0,2,red);
-        const ring=mesh(new T.RingGeometry(4.44,4.5,56),new T.MeshBasicMaterial({color:red,transparent:true,opacity:.6,side:T.DoubleSide}),scene);
+        const eye=block(g,0,.32,0,.46,.07,.30,red,true),glow=halo(g,0,0,0,2,red);
+        const ring=mesh(new T.RingGeometry(4.39,4.5,56),new T.MeshBasicMaterial({color:red,transparent:true,opacity:.72,side:T.DoubleSide}),scene);
         ring.rotation.x=-PI/2;
         return {g,eye,glow,ring};
     });
     const gems=Array.from({length:5},()=>{
         const g=new T.Group();scene.add(g);
-        mesh(new T.OctahedronGeometry(.36),material(gold,true),g).scale.y=1.48;
+        mesh(new T.OctahedronGeometry(.43),material(gold,true),g).scale.y=1.48;
         halo(g,0,0,0,2.5,gold);
         return g;
     });
     const clouds=Array.from({length:2},()=>mesh(new T.IcosahedronGeometry(3.2,2),
         new T.MeshBasicMaterial({color:0x9ca9be,transparent:true,opacity:.88,depthWrite:false,side:T.DoubleSide}),scene));
-    function update(world){
+    function update(world,overview=false){
         const t=world.tick/60;
+        facade.visible=!overview;cutaway.visible=overview;
+        scene.fog.density=overview ? .009 : (station ? .012 : .024);
+        starMaterial.size=overview ? 1 : .23;
         car.position.set((t*6)%86-43,0,-24);
         world.players.forEach((a,i)=>{
-            const g=heroes[i];g.position.set(a.x,a.y,a.z);g.rotation.y=-a.yaw;
+            const g=heroes[i];g.position.set(a.x,a.y,a.z);
+            g.rotation.y=Math.atan2(-a.facingX,-a.facingZ);
+            g.visible=a.hide<0;
+            feet[i].visible=overview && g.visible;
+            feet[i].position.set(a.x,a.y+.04,a.z);
             const c=world.clouds[i];clouds[i].visible=c.left>0;
             clouds[i].position.set(c.x,1.2,c.z);clouds[i].scale.setScalar(Math.min(1,c.left*3));
         });
@@ -250,5 +301,5 @@ export function create(station,boxes){
             const g=gems[i];g.visible=!taken;g.position.set(x,1.22+.12*Math.sin(t*2+i),z);g.rotation.y=t;
         });
     }
-    return {scene,update,heroes};
+    return {scene,update};
 }

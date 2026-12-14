@@ -1,4 +1,4 @@
-"""UE 5.6 Python commandlet. Create missing assets only under /Game/Basa."""
+"""Unreal Python commandlet. Create missing assets only under /Game/Basa."""
 from pathlib import Path
 import unreal as u
 
@@ -101,4 +101,14 @@ surface('Ice',(.02,.72,1),2.3)
 surface('Lime',(.52,1,.04),2.8)
 surface('Red',(1,.04,.018),1.6)
 surface('Fog',(.24,.28,.34))
+
+# The gate, lane markings and lights share instanced meshes at runtime. Save the
+# usage flag before cooking, including on materials created by earlier imports.
+for key in ('Amber', 'Ice', 'Lime', 'Red', 'Steel', 'Sand'):
+    material = lib.load_asset(f'{dest}/M_{key}')
+    if not material.get_editor_property('used_with_instanced_static_meshes'):
+        material.set_editor_property('used_with_instanced_static_meshes', True)
+        ops.recompile_material(material)
+        if not lib.save_loaded_asset(material, False):
+            raise RuntimeError(f'Cannot save instanced mesh usage for M_{key}')
 u.log('BASA_KIT_READY')

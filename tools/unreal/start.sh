@@ -1,19 +1,40 @@
 #!/usr/bin/env bash
-# Linux UE 5.6 Development build and optional editor-side art import.
+# Linux Development build and optional editor-side art import.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-: "${UE_ROOT:?Set UE_ROOT to the directory containing Engine}"
-root=$(realpath "$UE_ROOT")
+project="$PWD/Basa.uproject"
+root=$(python3 - "$project" <<'PY'
+import configparser
+import json
+import os
+from pathlib import Path
+import sys
+
+expected = json.loads(Path(sys.argv[1]).read_text())['EngineAssociation']
+if os.environ.get('UE_ROOT'):
+    candidates = [os.environ['UE_ROOT']]
+else:
+    config = configparser.ConfigParser(interpolation=None)
+    config_dir = Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config'))
+    config.read(config_dir / 'Epic/UnrealEngine/Install.ini')
+    candidates = config['Installations'].values() if config.has_section('Installations') else []
+for candidate in candidates:
+    engine = Path(candidate).expanduser().resolve() / 'Engine'
+    try:
+        version = json.loads((engine / 'Build/Build.version').read_text())
+        series = f"{version['MajorVersion']}.{version['MinorVersion']}"
+    except (OSError, ValueError, KeyError):
+        continue
+    if (series == expected and os.access(engine / 'Binaries/Linux/UnrealEditor', os.X_OK)
+            and (engine / 'Build/BatchFiles/Linux/Build.sh').is_file()):
+        print(engine.parent)
+        break
+else:
+    sys.exit(f'Set UE_ROOT to the Linux Unreal Engine {expected}.x directory containing Engine.')
+PY
+)
 editor="$root/Engine/Binaries/Linux/UnrealEditor"
 build="$root/Engine/Build/BatchFiles/Linux/Build.sh"
-project="$PWD/Basa.uproject"
-test -x "$editor" && test -f "$build" || { echo "Missing Linux editor or Build.sh in $root" >&2; exit 1; }
-python3 - "$root/Engine/Build/Build.version" <<'PY'
-import sys,json
-v=json.load(open(sys.argv[1]))
-if (v['MajorVersion'],v['MinorVersion']) != (5,6):
-    raise SystemExit('Configured for UE 5.6. Retarget the .uproject and Target.cs files for another version.')
-PY
 bash "$build" BasaEditor Linux Development -Project="$project" -WaitMutex
 if [[ ${1:-} == --build-only ]]; then exit 0; fi
 if [[ ${1:-} != --basic ]]; then
@@ -25,5 +46,24 @@ if [[ ${1:-} != --basic ]]; then
       -unattended -nullrhi -NoSound -stdout -FullStdOutLogOutput \
       -ini:Engine:[ConsoleVariables]:Interchange.FeatureFlags.Import.FBX=False | tee Saved/Logs/BasaKit.log
     grep -q BASA_KIT_READY Saved/Logs/BasaKit.log
+    if [[ -f Art/NightStudio/build.py ]]; then
+        blender_bin="${BLENDER_BIN:-blender}"
+        manifest=Art/Generated/studio_manifest.json
+        rebuild=false
+        for mesh in LookMigill LookSproot StudioRoom StreetFacade StreetGuestA StreetGuestB StreetGuestC; do
+            [[ -s "Art/Generated/SM_${mesh}.fbx" ]] || rebuild=true
+        done
+        for source in Art/NightStudio/*.py Art/export_studio.py; do
+            [[ "$source" -nt "$manifest" ]] && rebuild=true
+        done
+        if [[ ! -s "$manifest" || "$rebuild" == true ]]; then
+            "$blender_bin" -b --python-exit-code 1 -P Art/NightStudio/build.py -- --assets-only
+            "$blender_bin" -b Art/NightStudio/NightStudio.blend --python-exit-code 1 -P Art/export_studio.py -- "$PWD/Art/Generated"
+        fi
+        "$editor" "$project" -run=pythonscript -script="$PWD/tools/unreal/import_studio.py" \
+          -unattended -nullrhi -NoSound -stdout -FullStdOutLogOutput \
+          -ini:Engine:[ConsoleVariables]:Interchange.FeatureFlags.Import.FBX=False | tee Saved/Logs/BasaStudio.log
+        grep -q STUDIO_KIT_READY Saved/Logs/BasaStudio.log
+    fi
 fi
 exec "$editor" "$project" -game -windowed -ResX=1600 -ResY=900 -log

@@ -10,7 +10,7 @@ const boxes=Array.from({length:sim.countBoxes()},(_,i)=>{
     return {x,z,w,d,h,type:new Int32Array(sim.memory.buffer,address+20,1)[0]};
 });
 function state(){
-    const a=new Float32Array(sim.memory.buffer,sim.readWorld(),72);
+    const a=new Float32Array(sim.memory.buffer,sim.readWorld(),68);
     let at=0;
     function group(count,names){
         const keys=names.split(' ');
@@ -19,33 +19,70 @@ function state(){
         });
     }
     const [main]=group(1,'tick result low');
-    main.players=group(2,'x z y yaw pitch alert smoke stun score hide third done action target need cloud len');
+    main.players=group(2,'x z y facingX facingZ alert smoke stun score hide done action target need cloud');
     main.drones=group(4,'x z off');main.clouds=group(2,'x z left');main.items=group(5,'x z taken');
     main.exit=group(1,'x z')[0];
     return main;
 }
 const names=['Migill','Sproot'], colors=['#5ff4ff','#ff9473'];
+const stage=$('#stage'),markers=$('#markers');
+const mapBar=$('#map-bar'),landmarks=$('#landmarks'),closeMap=$('#close-map');
 const renderer=new T.WebGLRenderer({canvas:$('#screen'),antialias:false,powerPreference:'high-performance'});
-renderer.autoClear=false;
-const camera=new T.PerspectiveCamera(67,1,.065,190);
+const menuCamera=new T.PerspectiveCamera(57,1,.065,190);
+const arenaCamera=new T.OrthographicCamera(-1,1,1,-1,.1,220);
+const field=new T.Box3();
+for(const box of boxes){
+    // Include both the ground and the badge above a hero at the top of a low-G jump.
+    field.expandByPoint(new T.Vector3(box.x-box.w/2,0,box.z-box.d/2));
+    field.expandByPoint(new T.Vector3(box.x+box.w/2,5.4,box.z+box.d/2));
+}
+const center=field.getCenter(new T.Vector3()),extent=field.getSize(new T.Vector3());
+const tilt=Math.PI/3;
+arenaCamera.position.copy(center).add(new T.Vector3(0,40*Math.sin(tilt),40*Math.cos(tilt)));
+arenaCamera.lookAt(center);
+arenaCamera.updateMatrixWorld();
 const scenes=[];
-let coop=true,station=true,phase='menu',world,level,quality=0,ratio=1,dirty=true;
+let coop=true,station=false,phase='menu',world,level,quality=0,ratio=1,dirty=true;
+let mapOpen=false,returnFocus,skipMapElapsed=false;
 let audio,previousTime=0,acc=0,elapsed=0,frames=0;
 const held=new Set(),tapped=new Set(),pads=[null,null],before=[0,0],latch=[0,0];
 const panes=names.map((name,i)=>{
     const pane=document.createElement('section');pane.className='hud';pane.style.setProperty('--accent',colors[i]);
-    pane.innerHTML='<header><b>'+name+'</b><strong></strong></header><div class="warn"><div></div></div><small></small><canvas class="map" width="160" height="180"></canvas><div class="reticle"></div><div class="prompt"></div><div class="foot"><span></span><span></span></div>';
+    pane.innerHTML='<header><span class="number">'+(i+1)+'</span><b>'+name+'</b><strong></strong></header><div class="warn"><div></div></div><div class="info"><small></small><span class="prompt"></span></div><div class="foot"><span></span><span></span></div>';
     hud.appendChild(pane);
-    return pane;
+    const find=s=>pane.querySelector(s);
+    return {score:find('strong'),alert:find('.warn div'),status:find('small'),prompt:find('.prompt'),smoke:find('.foot span'),jump:find('.foot span:last-child')};
 });
-$('#clock').style.zIndex=2;
+const badges=names.map((name,i)=>{
+    const badge=document.createElement('span');
+    badge.className='marker';badge.textContent=i+1;badge.style.setProperty('--accent',colors[i]);
+    markers.appendChild(badge);
+    return {element:badge,position:new T.Vector3()};
+});
+const timeLabel=$('#time'),objectiveLabel=$('#objective'),gravityLabel=$('#gravity');
+function pin(symbol,style){
+    const node=document.createElement('span');
+    node.className=style;node.textContent=symbol;landmarks.appendChild(node);
+    return node;
+}
+const itemPins=Array.from({length:5},()=>pin('◆','map-item'));
+const exitPin=pin('↑ Вихід','map-exit'),pinPosition=new T.Vector3();
+let width=1,height=1;
 function resize(){
+    width=Math.max(1,stage.clientWidth);height=Math.max(1,stage.clientHeight);
     const maxPixels=[2200000,1050000,4200000][quality];
-    ratio=Math.min(quality===2?1.5:1,devicePixelRatio,Math.sqrt(maxPixels/innerWidth/innerHeight));
-    renderer.setPixelRatio(ratio);renderer.setSize(innerWidth,innerHeight);
+    ratio=Math.min(quality===2?1.5:1,devicePixelRatio,Math.sqrt(maxPixels/width/height));
+    renderer.setPixelRatio(ratio);renderer.setSize(width,height,false);
+    menuCamera.aspect=width/height;menuCamera.updateProjectionMatrix();
+    const projectedHeight=extent.z*Math.sin(tilt)+extent.y*Math.cos(tilt);
+    // Leave room for the screen-sized badges even in a short or narrow window.
+    const scale=Math.min(Math.max(1,width-40)/extent.x,Math.max(1,height-52)/projectedHeight);
+    arenaCamera.right=width/(2*scale);arenaCamera.left=-arenaCamera.right;
+    arenaCamera.top=height/(2*scale);arenaCamera.bottom=-arenaCamera.top;
+    arenaCamera.updateProjectionMatrix();
     dirty=true;elapsed=frames=0;
 }
-addEventListener('resize',resize);resize();
+new ResizeObserver(resize).observe(stage);resize();
 function beep(hz,len=.1){
     if(!audio || audio.state!=='running')return;
     const g=audio.createGain(),s=audio.createOscillator(),t=audio.currentTime;
@@ -70,9 +107,27 @@ function choose(c,s){
         (s?' Гравітація змінюється кожні 6–8 с.':' Ховайтеся від патрулів у світлі гірлянд.');
     reset();
 }
+function setVisibility(){
+    panel.hidden=mapOpen||phase==='play';
+    hud.hidden=mapOpen||phase!=='play';
+    markers.hidden=!mapOpen&&phase!=='play';
+    landmarks.hidden=mapBar.hidden=!mapOpen;
+}
+function setMap(open){
+    mapOpen=open;
+    if(open){
+        returnFocus=document.activeElement;
+        $('#map-place').textContent=(station?'Станція «Орбіта»':'Нічний двір')+' · '+(coop?'Кооперація':'Дуель');
+    }
+    // Keep the underlying phase, fixed-step remainder and round intact.
+    setVisibility();held.clear();tapped.clear();latch.fill(0);resize();
+    skipMapElapsed=!open && phase==='play';
+    if(open)closeMap.focus({preventScroll:true});
+    else if(returnFocus?.getClientRects().length)returnFocus.focus({preventScroll:true});
+}
 function show(next){
     phase=next;dirty=true;acc=0;tapped.clear();latch.fill(0);elapsed=frames=0;
-    panel.hidden=next==='play';hud.hidden=!panel.hidden;help.hidden=true;
+    mapOpen=false;skipMapElapsed=false;setVisibility();help.hidden=true;
     $('#choices').hidden=next!=='menu';$('#home').hidden=next==='menu';
     $('footer span:last-child').hidden=next!=='menu';
     $('h1').className=next==='menu'?'':'compact';
@@ -83,6 +138,7 @@ function show(next){
     if(next==='menu')choose(coop,station);
     if(next==='result')$('#desc').textContent='Модулі   /   Migill  '+world.players[0].score+'   •   Sproot  '+world.players[1].score;
     if(next==='pause')$('#desc').textContent='Гра призупинена для обох. Можна підключити геймпад або продовжити на клавіатурі.';
+    resize();
 }
 function go(){
     sound();
@@ -91,6 +147,11 @@ function go(){
 }
 function menuKey(code){
     if(!help.hidden){if(['Escape','Enter','KeyH','Back'].includes(code))help.hidden=true;return;}
+    if(code==='Tab'){setMap(!mapOpen);return;}
+    if(mapOpen){
+        if(['Escape','Back','Enter'].includes(code))setMap(false);
+        return;
+    }
     if(code==='Escape'||code==='Back'){
         if(phase==='play')show('pause');else if(phase==='pause')go();else if(phase==='result')show('menu');
         return;
@@ -106,13 +167,16 @@ function menuKey(code){
 $('#coop').onclick=()=>choose(true,station);$('#duel').onclick=()=>choose(false,station);
 $('#orbit').onclick=()=>choose(coop,true);$('#yard').onclick=()=>choose(coop,false);
 $('#go').onclick=go;$('#guide').onclick=()=>help.hidden=false;$('#back').onclick=()=>help.hidden=true;
+$('#open-map').onclick=$('#play-map').onclick=()=>setMap(true);
+closeMap.onclick=()=>setMap(false);
 $('#home').onclick=()=>show('menu');
 $('#quality').onclick=()=>{
     quality=(quality+1)%3;$('#quality').textContent='Якість • '+['Авто','Еко','Висока'][quality];resize();
 };
 addEventListener('keydown',e=>{
-    if(e.ctrlKey||e.altKey||e.metaKey||e.code==='Tab')return;
-    if(['ArrowLeft','ArrowUp','ArrowDown','ArrowRight','Space','Enter'].includes(e.code))e.preventDefault();
+    if(e.ctrlKey||e.altKey||e.metaKey)return;
+    if(e.code==='Tab'&&(e.shiftKey||!help.hidden))return;
+    if(['ArrowLeft','ArrowUp','ArrowDown','ArrowRight','Space','Enter','Tab'].includes(e.code))e.preventDefault();
     if(e.repeat)return;
 
     held.add(e.code);tapped.add(e.code);menuKey(e.code);
@@ -123,13 +187,15 @@ function pause(){
 }
 addEventListener('blur',pause);document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();});
 const layouts=[
-    ['KeyA','KeyD','KeyW','KeyS','KeyQ','KeyE','KeyF','KeyG','KeyR','Space','KeyC'],
-    ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Comma','Period','KeyJ','KeyK','KeyL','KeyM','KeyN']
+    ['KeyA','KeyD','KeyW','KeyS','KeyF','KeyG','KeyR','Space'],
+    ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','KeyJ','KeyK','KeyL','KeyM']
 ];
 function poll(){
     let all=[];
+    let screenCommand=false;
     try{all=Array.from(navigator.getGamepads?.()||[]).filter(p=>p?.connected);}catch{}
     for(let i=0;i<2;i++)if(pads[i]!=null && !all.some(p=>p.index===pads[i])){
+        if(phase==='play')screenCommand=true;
         pads[i]=null;before[i]=latch[i]=0;pause();
     }
     for(const g of all)if(!pads.includes(g.index)&&pads.includes(null)&&g.buttons.some(b=>b.pressed)){
@@ -146,93 +212,101 @@ function poll(){
         let mask=0;
         if(pad)for(let j=0;j<16;j++)if(pad.buttons[j]?.pressed)mask|=1<<j;
         const edge=mask&~before[i];before[i]=mask;
-        const entering=phase!=='play'||!help.hidden;
-        if(entering){
+        const entering=mapOpen||phase!=='play'||!help.hidden;
+        if(!screenCommand && (edge&256) && help.hidden){
+            setMap(!mapOpen);screenCommand=true;
+        }else if(!screenCommand && mapOpen){
+            if(edge&2){setMap(false);screenCommand=true;}
+        }else if(!screenCommand && entering){
             for(const [button,code] of [[0,'Enter'],[1,'Back'],[2,'KeyH'],[3,'Home'],[9,'Enter'],
                 [12,'ArrowUp'],[13,'ArrowDown'],[14,'ArrowLeft'],[15,'ArrowRight']]){
-                if(edge&(1<<button)){menuKey(code);break;}
+                if(edge&(1<<button)){menuKey(code);screenCommand=true;break;}
             }
-        }else if(edge&512)show('pause');
+        }else if(!screenCommand && (edge&512)){show('pause');screenCommand=true;}
         const axis=j=>{
             const v=pad?.axes[j]||0;return Math.sign(v)*Math.max(0,(Math.abs(v)-.16)/.84);
         };
         const key=j=>+held.has(k[j]);
-        const buttons=[2,1,3,0,11];
-        for(let j=0;j<5;j++)if(!entering && ((edge&(1<<buttons[j]))||tapped.has(k[j+6])))latch[i]|=1<<j;
-        data.push([key(1)-key(0)||axis(0),key(3)-key(2)||axis(1),key(5)-key(4)||axis(2),-axis(3)]);
+        const buttons=[2,1,3,0];
+        for(let j=0;j<buttons.length;j++)if(!screenCommand && !entering && ((edge&(1<<buttons[j]))||tapped.has(k[j+4])))latch[i]|=1<<j;
+        data.push([key(1)-key(0)||axis(0),key(3)-key(2)||axis(1)]);
     }
     tapped.clear();return data;
 }
-function map(canvas,i){
-    const c=canvas.getContext('2d');c.setTransform(5,0,0,5,80,90);
-    c.clearRect(-16,-18,32,36);
-    for(const o of boxes){
-        c.fillStyle=o.type===2?'#46c9d8':'#65738c';c.fillRect(o.x-o.w/2,o.z-o.d/2,o.w,o.d);
-    }
-    c.fillStyle='#caf34d';c.fillRect(-2,-18,4,1);
-    for(const g of world.items)if(!g.taken){
-        c.save();c.translate(g.x,g.z);c.rotate(.785);c.fillRect(-.72,-.72,1.44,1.44);c.restore();
-    }
-    for(const d of world.drones)if(!d.off){
-        c.fillStyle='#ff5944';c.beginPath();c.arc(d.x,d.z,.81,0,6.29);c.fill();
-    }
-    for(let j=0;j<2;j++)if(i===j||coop){
-        const a=world.players[j];c.save();c.translate(a.x,a.z);c.rotate(a.yaw);
-        c.fillStyle=colors[j];c.beginPath();c.moveTo(0,-1.7);c.lineTo(1.05,1);c.lineTo(0,.64);c.lineTo(-1.05,1);c.fill();c.restore();
-    }
+function setText(node,value){
+    if(node.textContent!==value)node.textContent=value;
 }
 function drawHUD(){
-    const sec=Math.ceil(180-world.tick/60),time=Math.floor(sec/60)+'∶'+String(sec%60).padStart(2,'0');
-    const gravity=world.low?'0.3 G':'1 G';
+    const sec=Math.ceil(180-world.tick/60);
+    setText(timeLabel,Math.floor(sec/60)+':'+String(sec%60).padStart(2,'0'));
+    setText(objectiveLabel,coop?'Модулі '+(5-world.players[0].need)+' / 5':'Дуель · до 3');
     const countdown=Math.ceil((world.low?14:8)-world.tick/60%14);
-    $('#clock').innerHTML=time+'<br><small>'+(station?gravity+' · '+countdown+'с':'ДВІР')+'</small>';
+    setText(gravityLabel,station?(world.low?'0.3 G':'1 G')+' · '+countdown+' с':'Нічний двір');
     for(let i=0;i<2;i++){
-        const a=world.players[i],pane=panes[i],find=s=>pane.querySelector(s);
-        find('strong').textContent=coop?'◆ '+(5-a.need)+' / 5':'◆ '+a.score+' / 3';
-        find('.warn div').style.width=a.alert*100+'%';
-        find('small').textContent=a.done?'На виході':a.hide>=0?'У схованці':a.cloud?'У диму':
-            a.alert>.01?'Увага  '+Math.round(a.alert*100)+'%':a.need<=0?'До виходу':'Непомітно';
-        const k=pads[i]!==null?['X','Y','B','A','R3']:i?['J','L','K','M','N']:['F','R','G','Пробіл','C'];
+        const a=world.players[i],pane=panes[i];
+        setText(pane.score,coop?'':'◆ '+a.score+' / 3');
+        pane.alert.style.width=a.alert*100+'%';
+        setText(pane.status,a.done?'На виході':a.hide>=0?'У схованці':a.cloud?'У диму':
+            a.alert>.01?'Увага '+Math.round(a.alert*100)+'%':a.need<=0?'До виходу':'Непомітно');
+        const k=pads[i]!==null?['X','Y','B','A']:i?['J','L','K','M']:['F','R','G','Пробіл'];
         const act=['','Взяти модуль','Сховатися','Вийти зі схованки','Завершити','Зайнято'][a.action];
-        find('.prompt').textContent=a.stun?'Оглушення  '+a.stun.toFixed(1)+' с':a.done?'Чекаємо напарника':
-            act?(a.action===5?'':k[0]+'  ·  ')+act:a.target>=0?k[1]+'  ·  Оглушити':'';
-        find('.foot span').textContent=k[2]+'  Дим'+(a.smoke?'  '+Math.ceil(a.smoke)+' с':'  ✓');
-        find('.foot span:last-child').textContent=k[3]+'  Стрибок    /    '+k[4]+'  Камера';
-        map(find('canvas'),i);
+        setText(pane.prompt,a.stun?'Оглушення '+a.stun.toFixed(1)+' с':a.done?'Чекаємо напарника':
+            act?(a.action===5?'':k[0]+' · ')+act:a.target>=0?k[1]+' · Оглушити':'');
+        setText(pane.smoke,k[2]+' Дим'+(a.smoke?' '+Math.ceil(a.smoke)+' с':' ✓'));
+        setText(pane.jump,k[3]+' Стрибок');
     }
 }
-function draw(){
-    const w=innerWidth,h=innerHeight;
-    renderer.setScissorTest(false);renderer.clear();
-    level.update(world);
-    if(phase!=='play'){
-        renderer.setViewport(0,0,w,h);
-        camera.aspect=w/h;camera.fov=57;camera.updateProjectionMatrix();
-        if(station){camera.position.set(-10,5.25,7.8);camera.lookAt(-3,4,-12);}
-        else{camera.position.set(-10,3.8,7.5);camera.lookAt(-4,3.5,-12);}
-        level.heroes.forEach(g=>g.visible=true);
-        renderer.render(level.scene,camera);dirty=false;return;
-    }
-    renderer.setScissorTest(true);
+function placeBadges(){
     for(let i=0;i<2;i++){
-        const a=world.players[i],s=Math.sin(a.yaw),c=Math.cos(a.yaw);
-        const first=a.len<.8;
-        const x=Math.floor(w*i/2),width=Math.floor(w*(i+1)/2)-x;
-        renderer.setViewport(x,0,width,h);renderer.setScissor(x,0,width,h);
-        camera.aspect=width/h;camera.fov=first?79:70;camera.updateProjectionMatrix();
-        camera.position.set(a.x-(first?0:a.len*s),a.y+(first?1.6:2.55),a.z+(first?0:a.len*c));
-        camera.rotation.set(a.pitch-(first?.095:.29),-a.yaw,0,'YXZ');
-        level.heroes.forEach((g,j)=>{
-            const b=world.players[j];g.visible=b.hide<0&&!b.done&&(i===j?!first:!b.cloud);
-        });
-        renderer.render(level.scene,camera);
+        const a=world.players[i],p=badges[i].position;
+        const locker=boxes[a.hide];
+        if(locker)p.set(locker.x,locker.h+.2,locker.z);
+        else p.set(a.x,a.y+2,a.z);
+        p.project(arenaCamera);
+        p.x=(1+p.x)*width/2;p.y=(1-p.y)*height/2;
     }
-    drawHUD();
+    const a=badges[0].position,b=badges[1].position;
+    // Keep both numbers readable if the players stand on exactly the same spot.
+    if(Math.abs(a.y-b.y)<24 && Math.abs(a.x-b.x)<22){
+        const mid=(a.x+b.x)/2,direction=a.x<=b.x?1:-1;
+        a.x=mid-11*direction;b.x=mid+11*direction;
+    }
+    for(const {element,position} of badges)
+        element.style.transform='translate('+Math.round(position.x-10)+'px,'+Math.round(position.y-24)+'px)';
+}
+function placeLandmarks(){
+    function anchor(node,x,y,z){
+        pinPosition.set(x,y,z).project(arenaCamera);
+        node.style.left=(1+pinPosition.x)*width/2+'px';
+        node.style.top=(1-pinPosition.y)*height/2+'px';
+    }
+    world.items.forEach((item,i)=>{
+        const node=itemPins[i];
+        node.hidden=!!item.taken;
+        if(!node.hidden)anchor(node,item.x,1.3,item.z);
+    });
+    anchor(exitPin,world.exit.x,3.8,world.exit.z);
+}
+function draw(){
+    const overview=mapOpen||phase==='play';
+    level.update(world,overview);
+    if(overview){
+        renderer.render(level.scene,arenaCamera);
+        placeBadges();
+        if(mapOpen)placeLandmarks();
+        else drawHUD();
+    }else{
+        if(station){menuCamera.position.set(-10,5.25,7.8);menuCamera.lookAt(-3,4,-12);}
+        else{menuCamera.position.set(-10,3.8,7.5);menuCamera.lookAt(-4,3.5,-12);}
+        renderer.render(level.scene,menuCamera);
+    }
+    dirty=false;
 }
 function frame(now){
     const elapsedMs=now-previousTime;previousTime=now;const data=poll();
-    if(phase==='play'){
-        acc+=Math.min(.2,elapsedMs/1000);
+    if(phase==='play'&&!mapOpen){
+        if(!skipMapElapsed)acc+=Math.min(.2,elapsedMs/1000);
+        skipMapElapsed=false;
         const past=world;
         while(acc>=1/60){
             sim.advance(...data[0],latch[0],...data[1],latch[1]);latch.fill(0);acc-=1/60;
