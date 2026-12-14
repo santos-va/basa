@@ -1,4 +1,5 @@
 #pragma once
+#include "DoorGeometry.h"
 
 // Portable simulation. Metres, seconds, Y up. The host samples both pads before each tick.
 namespace basa {
@@ -58,7 +59,7 @@ inline bool wallBetween(float x,float z,float u,float v,float height=0,float r=0
     return false;
 }
 struct Round {
-    bool coop=true,station=false;
+    bool coop=true,station=false, hasStreetDoor=false, streetDoorOpen=false;
     int tick=0,result=0; // 1/2 player, 3 team, 4 draw
     Person p[Players]={{-1.25f,16},{1.25f,16}};
     Drone bots[Patrols]{};
@@ -75,8 +76,20 @@ struct Round {
         }
         return false;
     }
+    bool roomBetween(float x,float z,float u,float v) const {
+        return hasStreetDoor && !station && DoorGeometry::hits(streetDoorOpen,[&](float l,float r,float back,float front){
+            float enter=0, leave=1;
+            return slab(x,u-x,l,r,enter,leave) && slab(z,v-z,back,front,enter,leave);
+        });
+    }
+    bool roomBlocks(float x,float z) const {
+        constexpr float radius=.32f;
+        return hasStreetDoor && !station && DoorGeometry::hits(streetDoorOpen,[&](float l,float r,float back,float front){
+            return x>l-radius && x<r+radius && z>back-radius && z<front+radius;
+        });
+    }
     bool clear(float x,float z,float u,float v) const {
-        return !obscured(x,z,u,v) && !wallBetween(x,z,u,v);
+        return !roomBetween(x,z,u,v) && !obscured(x,z,u,v) && !wallBetween(x,z,u,v);
     }
     void patrol(){
         for(int i=0;i<Patrols;i++){
@@ -129,8 +142,10 @@ struct Round {
     void move(Person& a,float dx,float dz){
         float floor=0;
         for(auto& b:Map)if(a.y<b.h-.001f && inside(b,a.x+dx,a.z,.32f)){dx=0;break;}
+        if(roomBlocks(a.x+dx,a.z)) dx=0;
         a.x+=dx;
         for(auto& b:Map)if(a.y<b.h-.001f && inside(b,a.x,a.z+dz,.32f)){dz=0;break;}
+        if(roomBlocks(a.x,a.z+dz)) dz=0;
         a.z+=dz;
         for(auto& b:Map)if(inside(b,a.x,a.z,.32f) && b.h>floor)floor=b.h;
         a.vy-=(low()?5.f:16.f)*Dt;
@@ -178,7 +193,7 @@ struct Round {
             bool seen=false;
             if(!a.done && a.locker<0 && a.shield<=0)for(auto& d:bots){
                 if(d.disabled<=0 && dist(d.x,d.z,a.x,a.z)<sq(PatrolRadius) &&
-                   !obscured(a.x,a.z,d.x,d.z) && !wallBetween(a.x,a.z,d.x,d.z,a.y)){
+                   !roomBetween(a.x,a.z,d.x,d.z) && !obscured(a.x,a.z,d.x,d.z) && !wallBetween(a.x,a.z,d.x,d.z,a.y)){
                     seen=true;break;
                 }
             }

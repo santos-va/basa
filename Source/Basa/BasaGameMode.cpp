@@ -160,7 +160,7 @@ void ABasaGameMode::Tick(float DeltaSeconds)
         Grip.engage=Chord && !GripHeld[I];
         GripHeld[I]=Chord;
         // The keyboard fallback rotates continuously and ramps pressure while held.
-        if(!Lobby && !Suspended && !MapOpen && !Game.result && Street.tasks[I].action!=basa::StreetAction::None)
+        if(!Lobby && !Suspended && !MapOpen && !Game.result && (Street.tasks[I].action!=basa::StreetAction::None || Door.owner==I))
         {
             const bool Squeeze=Keyboard->IsInputKeyDown(I?EKeys::O:EKeys::Q);
             KeyPressure[I]=FMath::Clamp(KeyPressure[I]+DeltaSeconds*(Squeeze?.65f:-.65f),0.f,1.f);
@@ -178,7 +178,14 @@ void ABasaGameMode::Tick(float DeltaSeconds)
                 Grip.orientationY=FMath::Sin(KeyOrientation[I]);
             }
         }
-        else { KeyPressure[I]=0; KeyOrientation[I]=0; }
+        else {
+            KeyPressure[I]=0; KeyOrientation[I]=0;
+            if(!Game.station && Door.canReach(Game.p[I]) && Keyboard->IsInputKeyDown(I?EKeys::O:EKeys::Q)) {
+                Grip.leftPressure=1;
+                Grip.orientationX=Digital(I?EKeys::Right:EKeys::D,I?EKeys::Left:EKeys::A);
+                Grip.orientationY=Digital(I?EKeys::Up:EKeys::W,I?EKeys::Down:EKeys::S);
+            }
+        }
         Bind(basa::Use,EKeys::Gamepad_FaceButton_Left,I?EKeys::J:EKeys::F);
         Bind(basa::Smoke,EKeys::Gamepad_FaceButton_Right,I?EKeys::K:EKeys::G);
         Bind(basa::Stun,EKeys::Gamepad_FaceButton_Top,I?EKeys::L:EKeys::R);
@@ -186,6 +193,7 @@ void ABasaGameMode::Tick(float DeltaSeconds)
     }
     if (!Game.result && (Tap(EKeys::Tab) || Tap(EKeys::Gamepad_Special_Left)))
     {
+        Door.suspendInput();
         MapOpen = !MapOpen;
         if (MapOpen) PhysicsBeforeMap = GetWorld()->bShouldSimulatePhysics;
         GetWorld()->bShouldSimulatePhysics = !MapOpen && PhysicsBeforeMap;
@@ -214,7 +222,7 @@ void ABasaGameMode::Tick(float DeltaSeconds)
         {
             Lobby=true;Suspended=false;Game.result=0;
             const bool Team=Game.coop, Orbit=Game.station;
-            Street=basa::StreetPlay{};
+            Street=basa::StreetPlay{};Door=basa::DoorInteraction{};
             Game=basa::Round{};Game.coop=Team;Game.station=Orbit;
             BuildRoom();return;
         }
@@ -223,7 +231,7 @@ void ABasaGameMode::Tick(float DeltaSeconds)
             if(Accept)
             {
                 const bool Team=Game.coop, Orbit=Game.station;
-                Street=basa::StreetPlay{};
+                Street=basa::StreetPlay{};Door=basa::DoorInteraction{};
                 Game=basa::Round{};Game.coop=Team;Game.station=Orbit;
                 Game.p[0].previous=Game.p[1].previous=basa::Jump;
                 BuildRoom();
@@ -237,13 +245,14 @@ void ABasaGameMode::Tick(float DeltaSeconds)
             Game.coop=!Game.coop;
         if(Tap(EKeys::Up)||Tap(EKeys::Down)||Tap(EKeys::Gamepad_DPad_Up)||Tap(EKeys::Gamepad_DPad_Down))
         {
-            Game.station=!Game.station;BuildRoom();
+            Game.station=!Game.station;Door=basa::DoorInteraction{};Game.streetDoorOpen=false;BuildRoom();
         }
         if(Accept){Lobby=false;Game.p[0].previous=Game.p[1].previous=basa::Jump;}
         return;
     }
     if(Tap(EKeys::P)||Tap(EKeys::Gamepad_Special_Right)||(Suspended&&Accept))
     {
+        Door.suspendInput();
         Suspended=!Suspended;
         GripPending[0]=GripPending[1]=false;
         return;
@@ -259,6 +268,13 @@ void ABasaGameMode::Tick(float DeltaSeconds)
         for(int I=0;I<2;I++){Step[I].keys|=Pending[I];Pending[I]=0;}
         for(int I=0;I<2;++I){ Grips[I].engage=GripPending[I]; GripPending[I]=false; }
         const basa::StreetAction Before[]={Street.tasks[0].action,Street.tasks[1].action};
+        const int PrevPeeker=Door.peeker, PrevOwner=Door.owner, PrevStage=Door.stage;
+        const bool WasLocked=Door.locked, WasOpen=Door.open;
+        Door.step(Game,Step,Grips,Street);
+        if(PrevPeeker!=Door.peeker || PrevOwner!=Door.owner || PrevStage!=Door.stage ||
+           WasLocked!=Door.locked || WasOpen!=Door.open)
+            UE_LOG(LogTemp,Display,TEXT("BASA door peeker=%d owner=%d stage=%d locked=%d open=%d tick=%d"),
+                Door.peeker,Door.owner,Door.stage,int(Door.locked),int(Door.open),Game.tick);
         Street.step(Game,Step,Grips);
         for(int I=0;I<2;++I)
             if(Before[I]!=Street.tasks[I].action)
@@ -389,9 +405,12 @@ void ABasaHUD::DrawHUD()
     {
         const float Shift = Close ? (I == Left ? -Tag : Tag) * .6f : 0;
         const float X = Anchors[I].X + Shift, Y = Anchors[I].Y - Tag - 5 * Scale;
-        DrawLine(X, Y + Tag, Anchors[I].X, Anchors[I].Y, Accent[I], 2 * Scale);
-        DrawRect(Ink, X - Tag / 2, Y, Tag, Tag);
-        Label(I == 0 ? TEXT("1") : TEXT("2"), Accent[I], X - Tag / 2, Y + Scale, Tag, 16, true);
+        if (Round.station || Mode->DoorState().open || !basa::DoorInteraction::inside(Round.p[I]))
+        {
+            DrawLine(X, Y + Tag, Anchors[I].X, Anchors[I].Y, Accent[I], 2 * Scale);
+            DrawRect(Ink, X - Tag / 2, Y, Tag, Tag);
+            Label(I == 0 ? TEXT("1") : TEXT("2"), Accent[I], X - Tag / 2, Y + Scale, Tag, 16, true);
+        }
         if (Map) continue;
 
         const auto& P = Round.p[I];

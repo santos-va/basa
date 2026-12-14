@@ -78,6 +78,12 @@ void ABasaGameMode::BuildRoom()
 {
     for(auto& A:Built) if(A.IsValid()) A->Destroy();
     Built.Reset();
+    DoorCutaway.Reset();
+    DoorInterior.Reset();
+    DoorCapture.Reset();
+    DoorTarget = nullptr;
+    DoorWasOpen.Reset();
+    DoorCaptureTick = DoorCaptureSlot = INDEX_NONE;
     for (bool& Moved : HasWalked) Moved=false;
     Accumulator=0;
     Pending[0]=Pending[1]=0;
@@ -180,6 +186,7 @@ void ABasaGameMode::BuildRoom()
             return Object("Box",Finish,WorldPosition(X,Z,H),Size);
         };
         BuildSoundDeck();
+        BuildStreetDoor();
         auto DrawBench = [&](float X,float Z) {
             Prop("Sand",X,Z,.45,{48,70,90});
             Prop("Steel",X,Z,.95,{63,92,10});
@@ -304,6 +311,7 @@ void ABasaGameMode::SyncScene()
     const bool Alarm=Game.p[1].alert>.1f || Game.p[1].stunned>0;
     const bool Pleased=PartnerTask.messageTime>0 && PartnerTask.outcome==basa::Outcome::Success;
     SprootAppearance.Update(Lobby||Suspended||MapOpen?0.f:GetWorld()->GetDeltaSeconds(),Alarm?1:Pleased?2:0);
+    SyncStreetDoor();
     FramePlayers();
 }
 

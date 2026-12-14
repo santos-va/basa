@@ -4,11 +4,13 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/PlayerController.h"
-#include "StreetInteraction.h"
+#include "DoorInteraction.h"
 #include "SprootSecondaryMotion.h"
 #include "BasaGameMode.generated.h"
 
 class ACameraActor;
+class ASceneCapture2D;
+class UTextureRenderTarget2D;
 class UAudioComponent;
 class AStaticMeshActor;
 class UInstancedStaticMeshComponent;
@@ -29,6 +31,7 @@ class BASA_API ABasaHUD : public AHUD
     GENERATED_BODY()
 public:
     virtual void DrawHUD() override;
+    bool DrawDoorHUD(const class ABasaGameMode& Mode, int32 Slot, float Scale);
     void DrawStreetHUD(const class ABasaGameMode& Mode, float Scale);
 };
 
@@ -45,12 +48,15 @@ public:
     static FVector WorldPosition(float X, float Z, float Height) { return FVector(-Z * 100, X * 100, Height * 100); }
     const basa::Round& State() const { return Game; }
     const basa::StreetPlay& StreetState() const { return Street; }
+    UTextureRenderTarget2D* GetDoorPeekTexture(int32 Slot) const;
+    const basa::DoorInteraction& DoorState() const { return Door; }
     bool IsLobby() const { return Lobby; }
     bool IsSuspended() const { return Suspended; }
     bool IsMapOpen() const { return MapOpen; }
 private:
     basa::Round Game;
     basa::StreetPlay Street;
+    basa::DoorInteraction Door;
     FSprootSecondaryMotion SprootAppearance;
     bool HasWalked[2]={};
     bool GripHeld[2]{}, GripPending[2]{};
@@ -80,6 +86,14 @@ private:
     void FrameArena();
     void FramePlayers();
     void ReadPlan();
+    void BuildStreetDoor();
+    void SyncStreetDoor();
+    TArray<TWeakObjectPtr<AStaticMeshActor>> DoorCutaway, DoorInterior;
+    TWeakObjectPtr<AStaticMeshActor> DoorLamp, DoorCarriage;
+    TWeakObjectPtr<ASceneCapture2D> DoorCapture;
+    UPROPERTY() TObjectPtr<UTextureRenderTarget2D> DoorTarget;
+    int32 DoorCaptureSlot = INDEX_NONE, DoorCaptureTick = -1;
+    TOptional<bool> DoorWasOpen;
     void SyncFloorAudio();
     void StopFloorAudio();
     void BuildSoundDeck();

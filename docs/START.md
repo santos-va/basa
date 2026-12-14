@@ -48,3 +48,5 @@
 ## Street and studio playtest
 
 For the controller mapping, the balance mission, retries and the four hand-action stations, open [Night courtyard playtest](STREET.md). The Blender set includes the monitor wall, mix desk, microphone, sculpted cast and street art. See the [art module](../Art/NightStudio/README.md) and [live cable motion](../Source/Basa/SprootSecondaryMotion.md).
+
+The [street door playtest](DOOR.md) starts at the shutter on the right of the courtyard spawn. Follow the keyhole, lock and doorway checks there to exercise both the shared camera and the tactical map.

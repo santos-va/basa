@@ -59,3 +59,11 @@ An early Unreal run fell back to the default material on instanced scenery. The 
 [Controls and mission](STREET.md) · [Studio art pipeline](STUDIO-PIPELINE.md)
 
 [Packaged game camera at the start](street-cast.webp) · [Playable recording booth](rap-booth.webp)
+
+## Courtyard door · 2026-12-14
+
+The UE 5.8 Linux Development archive completed successfully. A 1280 × 720 private-display keyboard run reached the door directly from spawn, inspected and panned the live keyhole, switched to the tactical map and pause, completed all three lock stages, opened the shutter, entered, exited and closed it again. The packaged transition log and captures are local under `work/door-test`. An earlier run caught a side-wall collision along the spawn lane. A 10 cm setback and a direct-approach regression test fixed it. An intermediate archive stalled while reconnecting to the local Zen store; the final archive succeeded with a live store.
+
+The door, street, round and route fixtures passed. Courtyard co-op and duel routes also passed with native door collision enabled. The occupancy check prevents closing on a second player. Physical trigger feel remains a hands-on check.
+
+[Packaged keyhole view](door-keyhole.webp) · [Playtest controls](DOOR.md)

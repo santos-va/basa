@@ -89,9 +89,13 @@ void ABasaHUD::DrawStreetHUD(const ABasaGameMode& Mode,float Scale)
             DrawRect(Ink,At.X-Span/2,At.Y,Span,18*Scale);
             Text(Title,At.X-Span/2+3*Scale,At.Y+Scale,Span-6*Scale,15*Scale,Mint);
         }
+        const FVector DoorAt=Project(Mode.WorldPosition(basa::DoorInteraction::CenterX,basa::DoorInteraction::FrontZ,1.3f));
+        DrawRect(Ink,DoorAt.X-27*Scale,DoorAt.Y,54*Scale,18*Scale);
+        Text(TEXT("Двері"),DoorAt.X-22*Scale,DoorAt.Y+Scale,44*Scale,15*Scale,Mint);
         return;
     }
     for(int I=0;I<2;++I) {
+        if(DrawDoorHUD(Mode,I,Scale)) continue;
         const auto& Task=Street.tasks[I];
         const auto Near=Street.nearby(Mode.State().p[I]);
         const float Left=W*.5f*I+8*Scale, Width=FMath::Min(W*.5f-16*Scale,430.f*Scale);
