@@ -77,7 +77,9 @@ void ABasaGameMode::UpdateStreetProp()
         {
             case basa::StreetAction::Drawer: Z+=.55f*Amount;break;
             case basa::StreetAction::SmokeBreak: Yaw=Amount*300.f;break;
-            case basa::StreetAction::Grinder: Y-=Amount*.065f;break;
+            case basa::StreetAction::Grinder:
+                if(T && T->action==Spot.action) Yaw=FMath::RadiansToDegrees(T->rightAngle);
+                break;
             case basa::StreetAction::Screen: X+=FMath::Sin(Amount*9.f)*.21f;break;
             default:break;
         }
@@ -137,10 +139,38 @@ void ABasaHUD::DrawStreetHUD(const ABasaGameMode& Mode,float Scale)
         else if(P.headacheTicks>0 || Near==basa::StreetAction::SmokeBreak)
             Banner(FString::Printf(TEXT("Утримуй ↑ на D-pad / %s · покликати напарника"),SignalKey),White);
 
+        if(Mode.State().socialYard) {
+            const auto& Yard=Street.social;
+            const auto& Guest=Yard.players[I];
+            Banner(FString::Printf(TEXT("Запас · сировина %d · помел %d     Толер %d/3%s"),
+                P.buds,P.herb,Guest.tolerance, Guest.craving()?TEXT(" · знову тягне"):TEXT("")),Guest.craving()?Orange:White);
+            if(Guest.messageTicks) {
+                const TCHAR* Message=TEXT("");
+                switch(Guest.event) {
+                    case basa::YardEvent::Found: Message=TEXT("У схованці є сировина · +1");break;
+                    case basa::YardEvent::Empty: Message=TEXT("Порожньо · простеж за гостем із сумкою");break;
+                    case basa::YardEvent::NoGuest: Message=TEXT("Підійди ближче до гостя");break;
+                    case basa::YardEvent::Accepted: Message=TEXT("Гість погодився · скористайся люлькою поруч");break;
+                    case basa::YardEvent::Refused: Message=TEXT("Гість відмовився");break;
+                    case basa::YardEvent::Shared: Message=TEXT("Ви поділилися");break;
+                    case basa::YardEvent::Offended: Message=TEXT("Гість бачив, що ти не поділився");break;
+                    case basa::YardEvent::NoStock: Message=TEXT("Потрібна сировина · шукай у дворі");break;
+                    default: break;
+                }
+                Banner(Message,White);
+            }
+            if(Guest.angryTicks>0) Banner(FString::Printf(TEXT("Гість ображений · %d с"),Seconds(Guest.angryTicks)),Orange);
+            else if(Guest.inviteTicks>0) Banner(FString::Printf(TEXT("Запрошення діє · %d с"),Seconds(Guest.inviteTicks)),Mint);
+            if(Task.action==basa::StreetAction::None) {
+                if(Yard.nearbySpot(Mode.State(),I)>=0) Banner(I?TEXT("↓ / H · обшукати схованку"):TEXT("↓ / B · обшукати схованку"),Mint);
+                if(Yard.nearbyGuest(Mode.State(),I)>=0) Banner(I?TEXT("← / Y · запропонувати поділитися"):TEXT("← / C · запропонувати поділитися"),Mint);
+            }
+        }
         if(DrawDoorHUD(Mode,I,Scale)) continue;
         if(Near==basa::StreetAction::SmokeBreak && Task.action==basa::StreetAction::None) {
             const bool Busy=Street.tasks[1-I].action==basa::StreetAction::SmokeBreak;
-            const bool Ready=Pipe.canUse(I) && !Busy;
+            const bool Boycott=Mode.State().socialYard && P.mode!=basa::PipeMode::Craft && !Street.social.canSmoke(Mode.State(),I);
+            const bool Ready=Pipe.canUse(I) && !Busy && !Boycott;
             const float Top=Bottom-84*Scale;
             DrawRect(Ink,Left,Top,Width,82*Scale);
             Text(FString::Printf(TEXT("Люлька: %d мг олії    У тебе: трава ×%d · гаш ×%d"),Pipe.oilMg,P.herb,P.hash),
@@ -150,6 +180,7 @@ void ABasaHUD::DrawStreetHUD(const ABasaGameMode& Mode,float Scale)
                 Top+43*Scale,Width-14*Scale,15*Scale,White);
             FString Hint;
             if(Busy) Hint=TEXT("Люлька в напарника");
+            else if(Boycott) Hint=TEXT("Ображений гість поруч · зачекай");
             else if(Ready) Hint=FString::Printf(TEXT("L3+R3 / %s   Почати"),I?TEXT("U"):TEXT("E"));
             else if((P.rawPending || P.headacheTicks>0) && P.mode!=basa::PipeMode::Craft)
                 Hint=TEXT("Дочекайся завершення післядії");
@@ -164,6 +195,8 @@ void ABasaHUD::DrawStreetHUD(const ABasaGameMode& Mode,float Scale)
             if(Task.messageTime>0) {
                 Hint=Task.outcome==basa::Outcome::Success?TEXT("Виконано"):
                     Task.outcome==basa::Outcome::Dropped?TEXT("Предмет впав · спробуй ще"):TEXT("Дію скасовано");
+            } else if(Mode.State().socialYard && Near==basa::StreetAction::Grinder && P.buds==0) {
+                Hint=TEXT("Гріндер порожній · простеж за гостем із сумкою");
             } else {
                 const bool Completed=(Street.finished[I] & (1u<<static_cast<unsigned>(Near)))!=0;
                 Hint=FString::Printf(TEXT("L3+R3 / %s   %s%s"),I?TEXT("U"):TEXT("E"),ActivityName(Near),
@@ -189,6 +222,14 @@ void ABasaHUD::DrawStreetHUD(const ABasaGameMode& Mode,float Scale)
             const FString Hint=Mode.State().p[I].z<11.36f?(Task.ticks<195?TEXT("Увага · скоро увімкнеться саб"):TEXT("L2 + R2   Перехопити предмет")):
                 FString::Printf(TEXT("Наступний поштовх  %s      Предмет  %d%%"),Task.warning>.2f?TEXT("→"):Task.warning<-.2f?TEXT("←"):TEXT("·"),FMath::RoundToInt(Task.slide*100));
             Text(Hint,Left+8*Scale,Top+69*Scale,Width-16*Scale,16*Scale,Orange);
+        } else if(Task.action==basa::StreetAction::Grinder) {
+            Text(TEXT("Веди обидва стіки по колу в протилежні боки"),Left+8*Scale,Top+26*Scale,Width-16*Scale,15*Scale,White);
+            const bool Jam=Task.grindKind==basa::GrindKind::Jammed;
+            const TCHAR* Status=Jam ? TEXT("Заклинило · зміни напрямок одного стіка") :
+                Task.grindKind==basa::GrindKind::Cutting ? TEXT("Іде помел") : TEXT("Поверни обидва стіки");
+            Text(Status,Left+8*Scale,Top+48*Scale,Width-16*Scale,17*Scale,Jam?Orange:Mint);
+            Text(FString::Printf(TEXT("%s    ·    Помел %d%%"),I?TEXT("←/→ та ↑/↓"):TEXT("A/D та W/S"),
+                FMath::RoundToInt(Task.progress*100)),Left+8*Scale,Top+73*Scale,Width-16*Scale,15*Scale,White);
         } else {
             const FVector2D Center(Left+36*Scale,Top+60*Scale);
             auto Pointer=[&](float Angle,FLinearColor C,float Length,float Stroke) {
@@ -197,7 +238,7 @@ void ABasaHUD::DrawStreetHUD(const ABasaGameMode& Mode,float Scale)
             Pointer(Task.targetAngle,Mint,25,5); Pointer(Task.requestedAngle,White,21,2);
             const float X=Left+73*Scale, Room=Width-83*Scale;
             const TCHAR* Gesture=Task.action==basa::StreetAction::SmokeBreak?TEXT("Веди стік за міткою · тримай L2 + R2"):
-                Task.action==basa::StreetAction::Grinder?TEXT("Тримай кут · плавно натисни L2 + R2"):TEXT("Правий стік · кут     L2 + R2 · тиск");
+                TEXT("Правий стік · кут     L2 + R2 · тиск");
             Text(Gesture,X,Top+26*Scale,Room,16*Scale,White);
             Meter(X,Top+52*Scale,Room,Task.pressure,Task.targetPressure,.13f);
             Text(FString::Printf(TEXT("Готовність %d%%"),FMath::RoundToInt(Task.progress*100)),X,Top+72*Scale,Room,15*Scale,Mint);

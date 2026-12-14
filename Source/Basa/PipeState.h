@@ -7,7 +7,8 @@ enum class PipeMode { Herb, Raw, Craft, Hash };
 
 struct PipePlayer {
     PipeMode mode = PipeMode::Herb;
-    int herb = 3, hash = 0;
+    int herb = 3, hash = 0, buds = 0;
+    bool distracted = false;
     int highTicks = 0, headacheTicks = 0;
     bool rawPending = false;
     int signalHoldTicks = 0, signalTicks = 0;
@@ -66,7 +67,7 @@ struct PipeState {
         p.highTicks = HighDuration;
         return true;
     }
-    float toolRate(int slot) const { return players[slot].headacheTicks > 0 ? .75f : 1.f; }
+    float toolRate(int slot) const { return players[slot].headacheTicks > 0 ? .75f : players[slot].distracted ? .90f : 1.f; }
     int signalThreshold(int slot) const { return players[slot].headacheTicks > 0 ? Rate : 24; }
 
     void step(int slot, bool signalHeld) {

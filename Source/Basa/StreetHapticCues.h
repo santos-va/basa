@@ -20,6 +20,7 @@ struct StreetHapticCues {
             pressure={task.inPressureZone(physical)};
             aim={task.alignedWithTarget(physical)};
             lastMark=travelMark(task);
+            lastGrindPulse=task.grindPulse;
             // Returning from the tactical map seeds state without replaying contact.
             return task.ticks<=1 ? contact(action) : DoorPulse{};
         }
@@ -32,6 +33,18 @@ struct StreetHapticCues {
                 return {.20f+.42f*force,.03f,75};
             }
             return {};
+        }
+
+        if (action==StreetAction::Grinder) {
+            if (lastGrindPulse==task.grindPulse) return {};
+            lastGrindPulse=task.grindPulse;
+            if (task.grindKind==GrindKind::Jammed) return {.79f,.54f,110};
+            if (task.grindKind!=GrindKind::Cutting) return {};
+            // Tooth pattern changes the mix between bass and treble motors.
+            constexpr float grain[]={.20f,.70f,.40f,1.f,.32f};
+            const float texture=grain[lastGrindPulse%5], speed=task.grindSpeed;
+            return {.08f+.16f*texture+.09f*speed, .15f+.25f*(1.f-texture)+.13f*speed,
+                    22+int(16*texture)};
         }
 
         const int pressureEdge=pressure.update(task.inPressureZone(physical));
@@ -49,12 +62,12 @@ private:
     StreetAction action=StreetAction::None;
     HapticZone pressure,aim;
     int lastMark=0;
+    unsigned lastGrindPulse=0;
     bool onCrest=false;
 
     static int travelMark(const StreetTask& t) {
         switch(t.action) {
           case StreetAction::Drawer: return t.progress>=.65f ? 1 : 0;
-          case StreetAction::Grinder: return t.progress>=.50f ? 1 : 0;
           case StreetAction::SmokeBreak: return int(t.progress*8);
           // The brush changes direction at each extremum of its angular sweep.
           case StreetAction::Screen: return int((t.progress*9.f+1.5707963f)/3.1415927f);

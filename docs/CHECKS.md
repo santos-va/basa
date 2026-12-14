@@ -83,3 +83,11 @@ All seven C++17 fixtures passed with warnings treated as errors: round, routes, 
 Santos felt the drawer and grinder cues on the previous physical build and assigned the rotating gesture to the pipe. Eight C++17 fixtures passed after the change. The new pipe fixture covers shared residue, private inventories, successful and cancelled transactions, both player slots, exact 30/15-second phase boundaries, the slower partner signal and recovery. Door tests check that only the player with a headache loses 25% of positive alignment progress. Street haptics tests distinguish seven intermediate pipe detents from one grinder press. A first UE build exposed a checked-format error in the HUD; the corrected Linux Development package built successfully.
 
 In the packaged keyboard run the shared counter went from 0 to 2 to 4, then back to 0 after direct use. The HUD showed the high first, followed by headache and recovery. During headache a half-second call showed partial progress; a full hold delivered the partner's message. The portable tests verified ingredient accounting for crafted hash separately from that run.
+
+## Social courtyard and grinder · 2026-12-14
+
+All ten C++17 fixtures in Tests passed with warnings treated as errors. They exercise opposite and matching stick rotations, contact cadence, one-handed or discontinuous samples, limited stock, consent, witnesses, nonviolent reactions, game-clock craving and recovery. Both Linux SDL vertical stick axes use the same sign in UE 5.8. The platform translates each before the simulation samples the two sticks.
+
+The Linux Development package was played on a private 1280 × 720 display with keyboard controls. Searching the first spot awarded one raw bud. At the grinder, D+W jammed with 0% progress. D+S advanced the grinder to 36%, and continued opposite rotations completed it. Inventory finished at zero raw and two ground portions. The test did not measure vibration at a physical controller.
+
+An isolated SDL disk recording of the packaged mix measured digital silence during idle menu and settled pause. Menu navigation peaked at −19.4 dBFS and returned to silence. Three courtyard windows measured −35.7 to −36.8 dBFS RMS. Headphone balance and physical DualSense feel remain hands-on checks.

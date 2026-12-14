@@ -54,3 +54,7 @@ The [street door playtest](DOOR.md) starts at the shutter on the right of the co
 ## Правило BASA — присутність через дотик
 
 Кожен інтерактивний предмет має передавати через геймпад, що саме сталося у світі. Для нової взаємодії визначаємо, як відчуваються контакт, робота з предметом і результат. Для завдань на точність додаємо відчутну межу правильного руху чи тиску. На порожньому натисканні геймпад мовчить. Сигнал отримує той гравець, якого стосується подія. На фізичному тесті перевіряємо, чи гравець розрізняє ці моменти й чи збігаються вони з реакцією предмета на екрані.
+
+## Native courtyard playtest
+
+Start the courtyard in the local menu. Follow the guest with the amber satchel and search a nearby stash with D-pad down. Offer to share with a nearby guest using D-pad left. Each player starts with a prepared portion. To work the grinder, bring a raw bud, click both sticks, and draw circles in opposite directions. The first hiding spot is near the central approach, ahead and a little right of Migill's start. The grinder is to the left behind the drawer. See the [yard rules](../Source/Basa/SocialYard.md), [grinder controls](../Source/Basa/Grinder.md) and [sound guide](SOUND.md).

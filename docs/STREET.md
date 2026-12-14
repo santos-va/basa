@@ -10,7 +10,7 @@ The first three seconds use +381 for the introduction, followed by eight seconds
 
 ## Hands-on interactions
 
-At a station, click both sticks to engage. Aim the right stick along the mint indicator and squeeze L2 and R2 to keep the white pressure marker inside the green band. The drawer uses a steady diagonal grip; the pipe follows a rotating dial. The grinder uses a fixed press and the cleaning brush follows a sweeping angle. The object responds to progress. A completed station shows a replay mark on return. The round's module scores keep their original meaning.
+At a station, click both sticks to engage. Aim the right stick along the mint indicator and squeeze L2 and R2 to keep the white pressure marker inside the green band. The drawer uses a steady diagonal grip; the pipe follows a rotating dial. The cleaning brush follows a sweeping angle. The grinder reads the circular travel of both sticks: turn them in opposite directions to cut, or in the same direction to jam it. Either hand can lead clockwise. The object responds to progress. A completed station shows a replay mark on return. The round's module scores keep their original meaning.
 
 Keyboard equivalent: E (Migill) or U (Sproot) engages or cancels. On the deck, use ordinary movement and hold Q or O respectively to grab. At a station, A/D or Left/Right turn the indicator. Q or O builds pressure while held and releases it gradually. No engine geometry or controller-specific system settings are required to test the logic.
 
@@ -47,7 +47,7 @@ The shutter and its two-player lock and keyhole controls are described in [Court
 
 ## Feeling the courtyard
 
-The [game design rule](START.md#правило-basa--присутність-через-дотик) applies to every interactive object. The drawer catches once partway through its travel. The pipe ticks at eighths of circular travel. The grinder has its own fixed press, while the screen brush marks changes in sweep direction. Entry into the correct grip or angle gives a click. Losing it gives a longer pulse. Steady hands can feel progress without a continuous motor buzz.
+The [game design rule](START.md#правило-basa--присутність-через-дотик) applies to every interactive object. The drawer catches once partway through its travel. The pipe ticks at eighths of circular travel. The grinder sends short pulses on each simulated tooth contact; the motor mix and cadence change with tooth position and speed. Turning both sticks the same way stalls progress and produces a heavy kick. The screen brush marks changes in sweep direction. Entry into the correct grip or angle gives a click. Losing it gives a longer pulse. Steady hands can feel progress without a continuous motor buzz.
 
 The floor transmits the local shove of a bass crest. Position on the deck matters. The catch acquires resistance when the item comes within reach, with different pulses for catching and dropping it. Both local slots can feel different objects simultaneously.
 
@@ -61,10 +61,18 @@ The floor transmits the local shove of a bass crest. Position on the deck matter
 
 From spawn the pipe sits at the first table on the right. The grinder sits behind the drawer in the left row. At the pipe, press D-pad right to cycle the selected action, then click L3 and R3 together. Follow the rotating guide with the right stick and use the triggers for pressure. On keyboard the mode keys are T for Migill and I for Sproot; E and U start the gesture.
 
-One bench pipe holds the shared oil counter for the round. Both players can read the amount in fictional inventory milligrams. Each character has separate herb and crafted hash. Completing regular pipe use leaves residue; completing the grinder press replenishes herb. Crafting and using the accumulated residue directly are separate, selectable actions. Cancelling leaves the ingredients in place. Starting a new round resets the inventory.
+One bench pipe holds the shared oil counter for the round. Both players can read the amount in fictional inventory milligrams. Each character has separate herb and crafted hash. Completing regular pipe use leaves residue; completing the two-stick milling action processes the selected material. Crafting and using the accumulated residue directly are separate, selectable actions. Cancelling leaves the ingredients in place. Starting a new round resets the inventory.
 
 The first balance pass uses **30 seconds of active game time** for the high. Direct use of raw residue schedules a **15-second headache** when that timer expires. The player can still move and control the character during either phase. The headache slows positive tool and lock progress by 25%. A partner signal takes 1 second to send during headache, compared with 0.4 seconds ordinarily. Hold D-pad up (V / N on keyboard) to signal. The tactical map and pause freeze the timers. These durations leave time within the three-minute round to observe both the penalty and recovery.
 
 `PipeState.h` owns bench residue, player inventories, use modes, phase clocks and signal state. `StreetPlay::step` advances the clocks, handles station contention and commits a transaction on successful completion. The native HUD presents the selected action and resulting state. The portable pipe fixture covers the round lifecycle and resource accounting.
 
 [Inventory transactions, signal thresholds and reproducible checks](../Source/Basa/PipeState.md)
+
+The [grinder simulation](../Source/Basa/Grinder.md) specifies stick input, angular travel, jam feedback and portable tests.
+
+The [social courtyard module](../Source/Basa/SocialYard.md) documents the hider, finite stash inventory, guests, witness reactions, and temporary craving and tolerance effects.
+
+### Native courtyard integration
+
+BasaScene.cpp builds deterministic grass tufts, a gravel footpath and cross paths with instanced meshes. The amber satchel moves with the guest who deposits scarce supplies. The two-player camera shakes during a grinder jam. BasaGameMode.cpp samples both analog sticks and queues social button edges until a simulation tick consumes them. Migill can search with B and offer with C, Sproot with H and Y. D-pad down searches and D-pad left offers for either controller. A new search or social response produces a short tactile cue on the controlling pad. StreetHUD.cpp shows local searches, invitations, refusals, inventory and craving independently for each slot. See [SocialYard](../Source/Basa/SocialYard.md) for range, timing, witnesses and inventory ownership.
