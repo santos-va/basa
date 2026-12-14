@@ -1,0 +1,21 @@
+{
+  "music_db": -10,
+  "crowd_db": -12,
+  "effects_db": -9,
+  "max_effect_voices": 4,
+  "crowd_crossfade_s": 0.35,
+  "events": {
+    "door_open": "Відчинення дверей",
+    "door_close": "Зачинення дверей",
+    "latch": "Замки й ручки",
+    "glass_break": "Розбиття скла",
+    "glass_fall": "Падіння уламків",
+    "glass_hit": "Дзвін скла",
+    "stone_hit": "Удар каменю",
+    "stone_fall": "Стук і падіння камінців",
+    "stone_break": "Розкол каменю",
+    "wood_creak": "Скрип дерева",
+    "wood_crack": "Тріск дерева",
+    "wood_knock": "Стук по дереву"
+  }
+}

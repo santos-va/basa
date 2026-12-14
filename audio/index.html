@@ -15,11 +15,20 @@ p{margin:10px 0 16px}#tags{color:#95d8cf}canvas{width:100%;height:100px;display:
 input{accent-color:#d7ff70;max-width:100%}#pos{width:100%;margin:6px 0 12px}.ctrl{padding:15px 0;border-top:1px solid #374246;margin-top:16px}
 #pulse{display:inline-block;background:#d7ff70;width:12px;height:12px;border-radius:50%;margin-right:8px}
 .meter{height:8px;border-radius:5px;background:#323d40;margin:6px 0 14px;overflow:hidden}#meter{height:100%;background:#ff986e;width:0}
-#motion{border-left:2px solid #d7ff70;padding-left:14px;font-size:15px;color:#d0d9d5}footer{margin-top:14px;color:#a6b0b0;font-size:13px}
+#motion{border-left:2px solid #d7ff70;padding-left:14px;font-size:15px;color:#d0d9d5}
+.fx{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:14px;margin-top:18px;border-top:1px solid #374246;padding-top:16px}
+.fx label{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:8px;font-size:14px}
+.fx input{width:100%;min-width:50px}
+.fx select{min-width:0;width:100%}
+.fx output{font:13px monospace;color:#d7ff70}
+.fx>div{display:grid;gap:9px}
+#strike{color:#17220c;background:#95d8cf}
+#feedback{margin-top:8px;display:block}
+footer{margin-top:14px;color:#a6b0b0;font-size:13px}
 @media(max-width:770px){.grid{grid-template-columns:1fr}nav{max-height:160px;overflow:auto}main{margin:12px auto}.grid{gap:12px}}
 </style></head>
 <body><main>
-<header><strong>basa<span style="color:#d7ff70">.</span></strong><span>Звук двору &nbsp; / &nbsp; 09 бітів</span><small>СТЕРЕО · 44,1 кГц</small></header>
+<header><strong>basa<span style="color:#d7ff70">.</span></strong><span>Звук двору &nbsp; / &nbsp; 09 бітів · 73 звуки</span><small>МІКШЕР</small></header>
 <div class="grid">
 <aside><div class="row"><select id="zone" aria-label="Зона"><option value="">Усі зони</option></select>
 <select id="mood" aria-label="Настрій"><option value="">Усі настрої</option></select></div><nav id="list"></nav></aside>
@@ -33,7 +42,20 @@ input{accent-color:#d7ff70;max-width:100%}#pos{width:100%;margin:6px 0 12px}.ctr
 <label>Саб <input type="range" id="sub" min="-12" max="9" value="0" step="1"><output id="db">0 дБ</output></label></div>
 <div class="row"><small>Вібрація · 30–85 Гц</small><small id="balance"></small></div>
 <div class="meter"><div id="meter"></div></div>
+<div class="fx">
+<div>
+<label>Біт <input id="music" type="range" min="-36" max="0" value="-10"><output id="musicOut"></output></label>
+<label>Натовп <input id="walla" type="range" min="-36" max="0" value="-12"><output id="wallaOut"></output></label>
+<label>Ефекти <input id="foley" type="range" min="-36" max="0" value="-9"><output id="foleyOut"></output></label>
+</div>
+<div>
+<select id="bed" aria-label="Гомін натовпу"><option value="">Без натовпу</option></select>
+<select id="event" aria-label="Подія"></select>
+<select id="take" aria-label="Варіант звуку"></select>
+<button id="strike">Відтворити ефект</button>
+</div></div>
+<button id="silence" style="margin-top:12px;font-size:14px">Зупинити все</button><small id="feedback" aria-live="polite">Вибери фон і додай звук події до біта.</small>
 <p id="motion"></p><small id="stats"></small>
 </section></div>
-<footer>Світлі лінії показують повний сигнал, помаранчеві — бас. Рух індикатора відображає темп тіла. Обробка простору й пороги місії демонстраційні. Гучність вирівняна для порівняння.</footer>
+<footer>Світлі лінії показують повний сигнал, помаранчеві — бас. Рух індикатора відображає темп тіла. Обробка простору й пороги місії демонстраційні. Біт приглушено на 10 дБ. Гучність музики не змінює силу вібрації. Лівий край регулятора вимикає канал.</footer>
 </main><script src="player.js"></script></body></html>
