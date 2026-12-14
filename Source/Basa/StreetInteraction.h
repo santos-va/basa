@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include "Round.h"
+#include "PipeState.h"
 #include "StreetEnvelope.h"
 
 namespace basa {
@@ -17,6 +17,7 @@ inline constexpr StreetSpot StreetSpots[] = {
 struct Grip {
     float orientationX=0, orientationY=0, leftPressure=0, rightPressure=0;
     bool engage=false; // fresh press of both sticks together
+    bool pipeNext=false, signal=false; // mode selection edge, partner signal level
 };
 struct StreetTask {
     StreetAction action=StreetAction::None, lastAction=StreetAction::None;
@@ -77,24 +78,25 @@ struct StreetTask {
         if (canCatch(p) && grip.leftPressure>CatchPressure && grip.rightPressure>CatchPressure) finish(Outcome::Success);
         else if(slide>=1 || time>=17.f) finish(Outcome::Dropped);
     }
-    void updateTool(const Grip& grip) {
+    void updateTool(const Grip& grip, float workRate=1.f) {
         // Distinct virtual object motions: align, steady, turn and sweep.
         switch(action) {
           case StreetAction::Drawer: targetAngle=.65f;targetPressure=.43f;break;
-          case StreetAction::SmokeBreak: targetAngle=1.57f;targetPressure=.27f+.13f*std::sin(progress*6.28f);break;
-          case StreetAction::Grinder: targetAngle=-1.38f+progress*5.1f;targetPressure=.62f;break;
+          case StreetAction::SmokeBreak: targetAngle=-1.38f+progress*5.1f;targetPressure=.62f;break;
+          case StreetAction::Grinder: targetAngle=1.57f;targetPressure=.42f;break;
           case StreetAction::Screen: targetAngle=.95f*std::sin(progress*9.f);targetPressure=.32f;break;
           default:return;
         }
         pressure=(grip.leftPressure+grip.rightPressure)*.5f;
         requestedAngle=std::atan2(grip.orientationY,grip.orientationX);
         const bool onTarget=alignedWithTarget(grip) && inPressureZone(grip);
-        progress=clamp(progress+Dt*(onTarget?.54f:-.07f),0,1);
+        progress=clamp(progress+Dt*(onTarget?.54f*workRate:-.07f),0,1);
         if (progress>=1) finish(Outcome::Success);
     }
 };
 struct StreetPlay {
     StreetTask tasks[Players]{};
+    PipeState pipe;
     unsigned finished[Players]{};
     StreetAction nearby(const Person& p) const {
         if(p.done || p.locker>=0 || p.stunned>0 || p.y>.35f) return StreetAction::None;
@@ -106,12 +108,18 @@ struct StreetPlay {
         return StreetAction::None;
     }
     void step(Round& world, Pad (&pads)[Players], const Grip (&grips)[Players]) {
-        if(world.station)return;
+        if(world.station || world.result)return;
         for(int i=0;i<Players;i++) {
             auto& t=tasks[i];auto& p=world.p[i];const auto& g=grips[i];
+            pipe.step(i,g.signal && world.available(i));
             t.messageTime=std::max(0.f,t.messageTime-Dt);
             if(t.action==StreetAction::None) {
                 const auto next=nearby(p);
+                if(next==StreetAction::SmokeBreak) {
+                    auto& mode=pipe.players[i].mode;
+                    if(g.pipeNext) mode=PipeState::next(mode);
+                    if(!pipe.canUse(i)) continue;
+                }
                 if(!g.engage || next==StreetAction::None || tasks[1-i].action==next) continue;
                 t.start(next);
             } else if(g.engage || !world.available(i)) { t.finish(Outcome::Cancelled);continue; }
@@ -123,10 +131,16 @@ struct StreetPlay {
                 pads[i].x=0;
                 if((p.z>=16.2f && pads[i].z>0) || (p.z<=10.75f && pads[i].z<0)) pads[i].z=0;
             } else {
-                pads[i]={};t.updateTool(g);
+                pads[i]={};t.updateTool(g,pipe.toolRate(i));
             }
-            if(t.action==StreetAction::None && t.outcome==Outcome::Success)
-                finished[i]|=1u<<static_cast<unsigned>(doing);
+            if(t.action==StreetAction::None && t.outcome==Outcome::Success) {
+                if(doing==StreetAction::SmokeBreak && !pipe.complete(i)) {
+                    t.outcome=Outcome::Cancelled;
+                } else {
+                    if(doing==StreetAction::Grinder) ++pipe.players[i].herb;
+                    finished[i]|=1u<<static_cast<unsigned>(doing);
+                }
+            }
             ++t.ticks;
         }
     }

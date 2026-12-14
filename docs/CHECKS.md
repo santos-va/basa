@@ -77,3 +77,7 @@ Five portable tests passed (door cues, door, street, round and routes). The new 
 ## World and object feedback · 2026-12-14
 
 All seven C++17 fixtures passed with warnings treated as errors: round, routes, door, street, door haptics, street haptics and world haptics. Cases include noisy grip boundaries, distinct tool travel, stationary holds, local deck exposure, simultaneous grabs and confirmed outcomes. An isolated 1280 × 720 Linux Development playtest completed the floor catch and drawer with keyboard input. The browser build passed two-slot virtual pad checks and its six viewport checks. The earlier physical DualSense run covered the door. The new tool textures and world impacts still need hands-on comparison.
+
+## Pipe bench · 2026-12-14
+
+Santos felt the drawer and grinder cues on the previous physical build and assigned the rotating gesture to the pipe. Eight C++17 fixtures passed after the change. The new pipe fixture covers shared residue, private inventories, successful and cancelled transactions, both player slots, exact 30/15-second phase boundaries, the slower partner signal and recovery. Door tests check that only the player with a headache loses 25% of positive alignment progress. Street haptics tests distinguish seven intermediate pipe detents from one grinder press. A first UE build exposed a checked-format error in the HUD; the corrected Linux Development package built successfully.

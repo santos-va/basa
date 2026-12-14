@@ -54,8 +54,8 @@ private:
     static int travelMark(const StreetTask& t) {
         switch(t.action) {
           case StreetAction::Drawer: return t.progress>=.65f ? 1 : 0;
-          case StreetAction::SmokeBreak: return t.progress>=.50f ? 1 : 0;
-          case StreetAction::Grinder: return int(t.progress*8);
+          case StreetAction::Grinder: return t.progress>=.50f ? 1 : 0;
+          case StreetAction::SmokeBreak: return int(t.progress*8);
           // The brush changes direction at each extremum of its angular sweep.
           case StreetAction::Screen: return int((t.progress*9.f+1.5707963f)/3.1415927f);
           default: return 0;
@@ -65,8 +65,8 @@ private:
         switch(a) {
           case StreetAction::Floor: return {.17f,.04f,48};
           case StreetAction::Drawer: return {.25f,.31f,47};
-          case StreetAction::SmokeBreak: return {.08f,.13f,54};
-          case StreetAction::Grinder: return {.14f,.38f,25};
+          case StreetAction::Grinder: return {.08f,.13f,54};
+          case StreetAction::SmokeBreak: return {.14f,.38f,25};
           case StreetAction::Screen: return {.05f,.28f,34};
           default: return {};
         }
@@ -75,8 +75,8 @@ private:
         switch(a) {
           case StreetAction::Floor: return {.33f,.49f,70};
           case StreetAction::Drawer: return {.39f,.48f,78};
-          case StreetAction::SmokeBreak: return {.10f,.20f,65};
-          case StreetAction::Grinder: return {.24f,.37f,55};
+          case StreetAction::Grinder: return {.10f,.20f,65};
+          case StreetAction::SmokeBreak: return {.24f,.37f,55};
           case StreetAction::Screen: return {.11f,.40f,48};
           default: return {};
         }

@@ -66,7 +66,7 @@ private:
     void UpdateTouchFeedback(int32 Slot, const basa::Grip& Physical);
     FSprootSecondaryMotion SprootAppearance;
     bool HasWalked[2]={};
-    bool GripHeld[2]{}, GripPending[2]{};
+    bool GripHeld[2]{}, GripPending[2]{}, PipeNextPending[2]{};
     float KeyPressure[2]{}, KeyOrientation[2]{};
     TWeakObjectPtr<AStaticMeshActor> SlipObject;
     TWeakObjectPtr<AStaticMeshActor> StationPieces[4];

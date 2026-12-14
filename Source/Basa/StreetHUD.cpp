@@ -10,12 +10,24 @@ const TCHAR* ActivityName(basa::StreetAction Action)
     switch(Action) {
         case A::Floor:return TEXT("Підлога пливе");
         case A::Drawer:return TEXT("Шухляда");
-        case A::SmokeBreak:return TEXT("Перекур");
+        case A::SmokeBreak:return TEXT("Люлька");
         case A::Grinder:return TEXT("Гріндер");
         case A::Screen:return TEXT("Сіточка");
         default:return TEXT("");
     }
 }
+FString PipeChoice(basa::PipeMode Mode)
+{
+    using M=basa::PipeMode;
+    switch(Mode) {
+        case M::Herb: return FString::Printf(TEXT("Трава · 1 порція → +%d мг олії"),basa::PipeState::OilPerUse);
+        case M::Raw: return FString::Printf(TEXT("Чиста олія · %d мг · потім головний біль"),basa::PipeState::CostOilMg);
+        case M::Craft: return FString::Printf(TEXT("Зробити гаш · %d мг олії + 1 трава"),basa::PipeState::CostOilMg);
+        case M::Hash: return TEXT("Гаш · 1 порція");
+    }
+    return {};
+}
+
 }
 
 // The sliding pickup follows the mission clock and rests when the deck is idle.
@@ -40,14 +52,17 @@ void ABasaGameMode::UpdateStreetProp()
             }
     SlipObject->SetActorHiddenInGame(Held);
     SlipObject->SetActorLocation(WorldPosition(-1.25f+.78f*Slide,10.12f,Height));
-    const FName Finishes[]={"Sand","Fog","Steel","Ice"};
-    const FVector Sizes[]={{38,62,18},{22,22,22},{28,28,12},{12,32,8}};
+    const FName Finishes[]={"Sand","Sand","Steel","Ice"};
+    const FVector Sizes[]={{38,62,18},{21,21,21},{28,28,12},{12,32,8}};
     for(int K=0;K<4;++K)
     {
         const auto& Spot=basa::StreetSpots[K+1];
         const basa::StreetTask* T=nullptr;
         for(const auto& PlayerTask:Street.tasks)
-            if(PlayerTask.action==Spot.action || (PlayerTask.lastAction==Spot.action && PlayerTask.messageTime>0)) T=&PlayerTask;
+        {
+            if(PlayerTask.action==Spot.action) { T=&PlayerTask;break; }
+            if(PlayerTask.lastAction==Spot.action && PlayerTask.messageTime>0) T=&PlayerTask;
+        }
         float Amount=T?T->progress:0.f;
         if(T && T->action==basa::StreetAction::None)
             Amount=T->outcome==basa::Outcome::Success?1.f:0.f;
@@ -61,8 +76,8 @@ void ABasaGameMode::UpdateStreetProp()
         switch(Spot.action)
         {
             case basa::StreetAction::Drawer: Z+=.55f*Amount;break;
-            case basa::StreetAction::SmokeBreak: Y+=Amount*.85f;Piece->SetActorHiddenInGame(Amount<.02f);break;
-            case basa::StreetAction::Grinder: Yaw=Amount*300.f;break;
+            case basa::StreetAction::SmokeBreak: Yaw=Amount*300.f;break;
+            case basa::StreetAction::Grinder: Y-=Amount*.065f;break;
             case basa::StreetAction::Screen: X+=FMath::Sin(Amount*9.f)*.21f;break;
             default:break;
         }
@@ -95,11 +110,53 @@ void ABasaHUD::DrawStreetHUD(const ABasaGameMode& Mode,float Scale)
         return;
     }
     for(int I=0;I<2;++I) {
-        if(DrawDoorHUD(Mode,I,Scale)) continue;
         const auto& Task=Street.tasks[I];
         const auto Near=Street.nearby(Mode.State().p[I]);
         const float Left=W*.5f*I+8*Scale, Width=FMath::Min(W*.5f-16*Scale,430.f*Scale);
         const float Bottom=H-66.f*Scale;
+        const auto& Pipe=Street.pipe;
+        const auto& P=Pipe.players[I];
+        float BannerY=42.f*Scale;
+        auto Banner=[&](const FString& Message,FLinearColor Color) {
+            DrawRect(Ink,Left,BannerY,Width,21*Scale);
+            Text(Message,Left+7*Scale,BannerY+2*Scale,Width-14*Scale,16*Scale,Color);
+            BannerY+=22*Scale;
+        };
+        auto Seconds=[](int Ticks){ return (Ticks+basa::Rate-1)/basa::Rate; };
+        if(P.highTicks>0)
+            Banner(FString::Printf(TEXT("Накур · %d с%s"),Seconds(P.highTicks),
+                P.rawPending?TEXT(" до головного болю"):TEXT("")),P.rawPending?Orange:Mint);
+        if(P.headacheTicks>0)
+            Banner(FString::Printf(TEXT("Головний біль · %d с · дії повільніші"),Seconds(P.headacheTicks)),Orange);
+        const TCHAR* SignalKey=I?TEXT("N"):TEXT("V");
+        if(Pipe.players[1-I].signalTicks>0)
+            Banner(FString::Printf(TEXT("%s кличе тебе"),I?TEXT("Migill"):TEXT("Sproot")),Mint);
+        if(P.signalHoldTicks>0 && !P.signalSent)
+            Banner(FString::Printf(TEXT("Кличеш напарника · %d%%"),FMath::Min(100,100*P.signalHoldTicks/Pipe.signalThreshold(I))),White);
+        else if(P.signalTicks>0) Banner(TEXT("Сигнал передано напарнику"),Mint);
+        else if(P.headacheTicks>0 || Near==basa::StreetAction::SmokeBreak)
+            Banner(FString::Printf(TEXT("Утримуй ↑ на D-pad / %s · покликати напарника"),SignalKey),White);
+
+        if(DrawDoorHUD(Mode,I,Scale)) continue;
+        if(Near==basa::StreetAction::SmokeBreak && Task.action==basa::StreetAction::None) {
+            const bool Busy=Street.tasks[1-I].action==basa::StreetAction::SmokeBreak;
+            const bool Ready=Pipe.canUse(I) && !Busy;
+            const float Top=Bottom-84*Scale;
+            DrawRect(Ink,Left,Top,Width,82*Scale);
+            Text(FString::Printf(TEXT("Люлька: %d мг олії    У тебе: трава ×%d · гаш ×%d"),Pipe.oilMg,P.herb,P.hash),
+                Left+7*Scale,Top+3*Scale,Width-14*Scale,16*Scale,White);
+            Text(PipeChoice(P.mode),Left+7*Scale,Top+22*Scale,Width-14*Scale,16*Scale,Ready?Mint:Orange);
+            Text(FString::Printf(TEXT("D-pad → / %s   Змінити дію"),I?TEXT("I"):TEXT("T")),Left+7*Scale,
+                Top+43*Scale,Width-14*Scale,15*Scale,White);
+            FString Hint;
+            if(Busy) Hint=TEXT("Люлька в напарника");
+            else if(Ready) Hint=FString::Printf(TEXT("L3+R3 / %s   Почати"),I?TEXT("U"):TEXT("E"));
+            else if((P.rawPending || P.headacheTicks>0) && P.mode!=basa::PipeMode::Craft)
+                Hint=TEXT("Дочекайся завершення післядії");
+            else Hint=TEXT("Бракує запасів для цієї дії");
+            Text(Hint,Left+7*Scale,Top+62*Scale,Width-14*Scale,15*Scale,Ready?Mint:Orange);
+            continue;
+        }
         if(Task.action==basa::StreetAction::None) {
             if(Task.messageTime<=0 && Near==basa::StreetAction::None) continue;
             DrawRect(Ink,Left,Bottom-27*Scale,Width,25*Scale);
@@ -117,7 +174,8 @@ void ABasaHUD::DrawStreetHUD(const ABasaGameMode& Mode,float Scale)
         }
         const float Top=Bottom-102*Scale;
         DrawRect(Ink,Left,Top,Width,100*Scale);
-        Text(FString::Printf(TEXT("%s    ·    L3+R3 / %s   Відпустити"),ActivityName(Task.action),I?TEXT("U"):TEXT("E")),
+        const FString Title=Task.action==basa::StreetAction::SmokeBreak?PipeChoice(P.mode):FString(ActivityName(Task.action));
+        Text(FString::Printf(TEXT("%s    ·    L3+R3 / %s   Відпустити"),*Title,I?TEXT("U"):TEXT("E")),
             Left+8*Scale,Top+5*Scale,Width-16*Scale,16*Scale,White);
         auto Meter=[&](float x,float y,float width,float value,float goal,float tolerance) {
             DrawRect(FLinearColor(.18f,.21f,.27f),x,y,width,8*Scale);
@@ -138,7 +196,9 @@ void ABasaHUD::DrawStreetHUD(const ABasaGameMode& Mode,float Scale)
             };
             Pointer(Task.targetAngle,Mint,25,5); Pointer(Task.requestedAngle,White,21,2);
             const float X=Left+73*Scale, Room=Width-83*Scale;
-            Text(TEXT("Правий стік · кут     L2 + R2 · тиск"),X,Top+26*Scale,Room,16*Scale,White);
+            const TCHAR* Gesture=Task.action==basa::StreetAction::SmokeBreak?TEXT("Веди стік за міткою · тримай L2 + R2"):
+                Task.action==basa::StreetAction::Grinder?TEXT("Тримай кут · плавно натисни L2 + R2"):TEXT("Правий стік · кут     L2 + R2 · тиск");
+            Text(Gesture,X,Top+26*Scale,Room,16*Scale,White);
             Meter(X,Top+52*Scale,Room,Task.pressure,Task.targetPressure,.13f);
             Text(FString::Printf(TEXT("Готовність %d%%"),FMath::RoundToInt(Task.progress*100)),X,Top+72*Scale,Room,15*Scale,Mint);
         }

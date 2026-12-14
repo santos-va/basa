@@ -10,7 +10,7 @@ The first three seconds use +381 for the introduction, followed by eight seconds
 
 ## Hands-on interactions
 
-At a station, click both sticks to engage. Aim the right stick along the mint indicator and squeeze L2 and R2 to keep the white pressure marker inside the green band. The drawer uses a steady diagonal grip; the smoking break asks for varying pressure at an upright angle. The grinder follows a rotating dial and the cleaning brush follows a sweeping angle. The object responds to progress. A completed station shows a replay mark on return. The round's module scores keep their original meaning.
+At a station, click both sticks to engage. Aim the right stick along the mint indicator and squeeze L2 and R2 to keep the white pressure marker inside the green band. The drawer uses a steady diagonal grip; the pipe follows a rotating dial. The grinder uses a fixed press and the cleaning brush follows a sweeping angle. The object responds to progress. A completed station shows a replay mark on return. The round's module scores keep their original meaning.
 
 Keyboard equivalent: E (Migill) or U (Sproot) engages or cancels. On the deck, use ordinary movement and hold Q or O respectively to grab. At a station, A/D or Left/Right turn the indicator. Q or O builds pressure while held and releases it gradually. No engine geometry or controller-specific system settings are required to test the logic.
 
@@ -27,7 +27,7 @@ The pressure and angle targets, 17-second arrangement and station locations are 
 
 FloorAudio.cpp reads the packaged mono PCM cue once and queues samples from the active player's fixed-step mission tick. The sound source is at the outdoor table. Leaving the activity, viewing the tactical map, pausing or ending play stops the component. Resumption starts at the current simulation sample, and a timing discontinuity greater than 120 ms resynchronizes playback. A missing or malformed clip logs a warning while the deterministic balance simulation continues. The cue is staged through DefaultGame.ini. Device volume is independent of the envelope. Playback timing at the audio device includes its output latency.
 
-StreetToolParts.cpp adds editable-in-code local details to each moving activity prop when it is created. The tray carries its front and pull, the grinder carries a ridged lid with an index mark, the brush carries a ferrule and bristles, and the smoke puff carries smaller billows. These components inherit their parent's world motion and lifetime. They require the standard UE cube, cylinder and sphere assets.
+StreetToolParts.cpp adds editable-in-code local details to each moving activity prop when it is created. The tray carries its front and pull, the grinder carries a ridged lid with an index mark, the brush carries a ferrule and bristles, and the pipe has a bowl and stem. These components inherit their parent's world motion and lifetime. They require the standard UE cube, cylinder and sphere assets.
 
 ## Verification
 
@@ -47,7 +47,7 @@ The shutter and its two-player lock and keyhole controls are described in [Court
 
 ## Feeling the courtyard
 
-The [game design rule](START.md#правило-basa--присутність-через-дотик) applies to every interactive object. Use the same physical gesture on the drawer and the grinder to compare them: the drawer catches once partway through its travel. The grinder ticks at eighth turns of its virtual travel. The screen brush marks changes in sweep direction; the smoke-break prop has a soft midpoint pulse. Entry into the correct grip or angle gives a click. Losing it gives a longer pulse. Steady hands can feel progress without a continuous motor buzz.
+The [game design rule](START.md#правило-basa--присутність-через-дотик) applies to every interactive object. The drawer catches once partway through its travel. The pipe ticks at eighths of circular travel. The grinder has its own fixed press, while the screen brush marks changes in sweep direction. Entry into the correct grip or angle gives a click. Losing it gives a longer pulse. Steady hands can feel progress without a continuous motor buzz.
 
 The floor transmits the local shove of a bass crest. Position on the deck matters. The catch acquires resistance when the item comes within reach, with different pulses for catching and dropping it. Both local slots can feel different objects simultaneously.
 
@@ -55,3 +55,16 @@ The floor transmits the local shove of a bass crest. Position on the deck matter
 - `Round::contacts` and `DoorInteraction::contacts` record accepted interactions for the current tick. Touches include striking a solid surface, landing, taking a module, entering or leaving a locker, discharging smoke, stun, capture and the exit. A blocked locker or shutter has its own response. The keyhole and shutter indicate contact, release, unlocking and movement. Held inputs do not repeat a settled contact.
 - `WorldContact.h` maps each contact to two motor intensities and a duration. `worldHapticPulse` selects the player's native round or door event. The browser bridge exposes the round's accepted contacts for the prototype's supported gamepads.
 - Each Unreal player has an independent set of cue trackers and a controller output. Gameplay input selects the active device for that slot. `UpdateTouchFeedback` applies resistance for precision tasks and releases it on ordinary touches. `StopTouchFeedback` clears both slots on interruptions or shutdown. See [the hardware adapter](DOOR.md#runtime-contract-and-checks).
+
+
+## Pipe bench and aftereffect
+
+From spawn the pipe sits at the first table on the right. The grinder sits behind the drawer in the left row. At the pipe, press D-pad right to cycle the selected action, then click L3 and R3 together. Follow the rotating guide with the right stick and use the triggers for pressure. On keyboard the mode keys are T for Migill and I for Sproot; E and U start the gesture.
+
+One bench pipe holds the shared oil counter for the round. Both players can read the amount in fictional inventory milligrams. Each character has separate herb and crafted hash. Completing regular pipe use leaves residue; completing the grinder press replenishes herb. Crafting and using the accumulated residue directly are separate, selectable actions. Cancelling leaves the ingredients in place. Starting a new round resets the inventory.
+
+The first balance pass uses **30 seconds of active game time** for the high. Direct use of raw residue schedules a **15-second headache** when that timer expires. The player can still move and control the character during either phase. The headache slows positive tool and lock progress by 25%. A partner signal takes 1 second to send during headache, compared with 0.4 seconds ordinarily. Hold D-pad up (V / N on keyboard) to signal. The tactical map and pause freeze the timers. These durations leave time within the three-minute round to observe both the penalty and recovery.
+
+`PipeState.h` owns bench residue, player inventories, use modes, phase clocks and signal state. `StreetPlay::step` advances the clocks, handles station contention and commits a transaction on successful completion. The native HUD presents the selected action and resulting state. The portable pipe fixture covers the round lifecycle and resource accounting.
+
+[Inventory transactions, signal thresholds and reproducible checks](../Source/Basa/PipeState.md)

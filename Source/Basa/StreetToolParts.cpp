@@ -55,9 +55,12 @@ void ABasaGameMode::DressStreetPiece(AStaticMeshActor* Piece, basa::StreetAction
     }
     else if (Action == A::SmokeBreak)
     {
-        for (int32 I=0;I<4;++I)
-            Part(Sphere.Get(),"Fog",{.10*FMath::Sin(I*1.6),.15*FMath::Cos(I*1.25),.42+I*.26},
-                {13.-I*2,15.-I*2,14.-I*2});
+        // A copper bowl, recessed opening and tapered mouthpiece read from above.
+        Part(Cylinder,"Amber",{0,0,.32},{19,19,7});
+        Part(Cylinder,"Deck",{0,0,.52},{14,14,1.7});
+        Part(Cylinder,"Sand",{0,-.8,-.08},{5.4,5.4,28},FRotator(0,0,80));
+        Part(Cylinder,"Steel",{0,-1.69,.13},{4.3,4.3,13},FRotator(0,0,65));
+
     }
 }
 
