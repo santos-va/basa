@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BASA • Гра на двох</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#060b19;color:#f4f7ff;font:500 clamp(13px,1.08vw,19px) Arial,sans-serif;overflow:hidden;--lime:#d2ff54;--ice:#5ff4ff;--peach:#ff9473}
+canvas{display:block;position:fixed;inset:0}button{font:inherit;color:inherit;cursor:pointer;border:none;background:none;padding:0}
+[hidden]{display:none!important}
+#panel,#help{position:fixed;inset:0;background:linear-gradient(90deg,rgba(5,9,21,.99),rgba(6,11,25,.92) 23%,rgba(5,10,24,.35) 56%,transparent 80%),linear-gradient(0deg,#060817b0,transparent 35%);display:flex;flex-direction:column;justify-content:center;padding:4vh 6vw}
+.tag,.legend,footer,.hud small{font:bold .79em 'Courier New',monospace;text-transform:uppercase;letter-spacing:.13em}
+.tag{color:var(--lime);display:flex;gap:1em;align-items:center}
+.tag:before{content:'';background:repeating-linear-gradient(90deg,currentColor 0 5px,transparent 5px 8px);width:29px;height:12px;transform:skew(-22deg)}
+h1{font:1000 clamp(63px, min(10vw,16vh),190px)/.92 Arial,sans-serif;letter-spacing:-.085em;transform:skew(-10deg);margin:.12em 0 .22em -.025em;width:fit-content}
+h1.compact{font-size:min(6vw,9vh);letter-spacing:-.04em;margin:.4em 0}
+#controls{width:min(32em,43vw)}.legend{color:#b4bfd5;margin:1.55em 0 .6em}
+.row{display:flex;gap:5px}.row button,#go{border-radius:4px;padding:.95em .6em;font-weight:700;flex:1;background:#151e30e6;border:1px solid #38435a}
+.row button.active{background:#e8f0ff16;color:var(--lime);border-color:var(--lime)}
+button:hover,button:focus-visible{outline:2px solid white;outline-offset:2px}
+#desc{color:#d7dfef;line-height:1.5;min-height:3.1em;margin:1.3em 0}
+#go{background:var(--lime);color:#09101c;display:flex;justify-content:space-between;align-items:center;width:100%;padding:1em 1.25em;border:none;font-size:1.1em}
+#go span:last-child{font:bold .78em monospace}#tips{margin-top:1.3em;display:flex;align-items:center;gap:1.6em;font-size:.88em;color:#e3eafa}
+footer{position:absolute;bottom:4vh;left:6vw;right:6vw;display:flex;gap:2em;align-items:center;text-shadow:0 1px 5px black}
+footer i{display:inline-block;width:.8em;height:.8em;border-radius:50%;background:currentColor;margin-right:.65em}
+footer span:first-child{color:var(--ice)}footer span:nth-child(2){color:var(--peach)}footer span:last-child{margin-left:auto}
+#help{background:#060b19f7;align-items:center;line-height:1.55}#help article{width:min(46em,95%)}h2{font-size:2em;margin:.5em 0}
+table{width:100%;border-collapse:collapse;text-align:left}th,td{border-bottom:1px solid #344057;padding:.42em .3em}th{color:var(--lime)}
+#back{color:var(--lime);font-weight:bold}
+#hud{position:fixed;inset:0;pointer-events:none;display:flex}
+.hud{width:50%;position:relative;padding:2vw;text-shadow:0 2px 6px black;background:linear-gradient(#050815bd,transparent 22%,transparent 75%,#060814dc)}
+.hud+.hud{border-left:3px solid #080b12}
+.hud:first-of-type header{padding-right:3.8em}
+.hud:last-of-type header{padding-left:3.8em}
+.hud small{font-size:.76em}
+
+.hud header,.hud .foot{display:flex;justify-content:space-between;align-items:center;gap:1em}
+.hud b{color:var(--accent);font-size:1.15em}
+.hud .warn{height:4px;margin:.6em 0;background:#ffffff24}.warn div{height:100%;background:#ff6750}
+.hud .foot{position:absolute;bottom:2vw;left:2vw;right:2vw;font-weight:bold;font-size:.88em}
+.prompt{position:absolute;bottom:16%;left:50%;transform:translateX(-50%);background:#080f1cec;white-space:nowrap;border-radius:5px;color:var(--lime);padding:.7em 1em;font-weight:bold}.prompt:empty{display:none}
+.reticle{position:absolute;top:50%;left:50%;border:2px solid white;border-radius:50%;width:7px;height:7px;box-shadow:0 0 5px black}
+#clock{position:absolute;top:1.3vw;left:50%;transform:translateX(-50%);padding:.5em 1em;background:#070c1e;border-radius:4px;text-align:center;font:bold 1.1em monospace}
+#clock small{font-size:.7em;color:var(--lime)}.map{position:absolute;top:calc(2vw + 4.7em);left:2vw;width:min(9vw,16vh);height:min(10.1vw,18vh);background:#050a18ad;border:1px solid #ffffff3b;border-radius:4px}
+@media(max-height:650px){body{font-size:12px}#panel{padding-top:1vh;padding-bottom:7vh}.legend{margin-top:.7em}#desc{margin:.65em 0}#tips{margin-top:.8em}footer{bottom:2vh}h1{font-size:11vh}#help{overflow:auto;justify-content:flex-start}}
+@media(max-aspect-ratio:1/1){#controls{width:87vw}footer span:last-child{display:none}#panel{background:#040919ac}.hud{font-size:2vw}}
+</style>
+<body>
+<canvas id="screen"></canvas>
+<section id="hud" hidden><div id="clock"></div></section>
+<main id="panel">
+<div class="tag" id="tag">Локальний стелс • 2 гравці</div>
+<h1>BASA</h1>
+<div id="controls">
+<div id="choices">
+<div class="legend">01 &nbsp; Режим</div>
+<div class="row"><button id="coop">Кооперація</button><button id="duel">Дуель</button></div>
+<div class="legend">02 &nbsp; Локація</div>
+<div class="row"><button id="orbit">Станція «Орбіта»</button><button id="yard">Нічний двір</button></div>
+</div>
+<p id="desc"></p>
+<button id="go"><span>Почати гру</span><span>A / ENTER &nbsp; ↗</span></button>
+<div id="tips"><button id="guide">ⓘ &nbsp;Керування • X / H</button><button id="quality">Якість • Авто</button><button id="home" hidden>Меню • Y</button></div>
+</div>
+<footer><span id="one"></span><span id="two"></span><span>◀ ▶ &nbsp; Режим &nbsp; · &nbsp; ▲ ▼ &nbsp; Локація</span></footer>
+</main>
+<section id="help" hidden><article>
+<div class="tag">BASA &nbsp; / &nbsp; 01 + 02</div><h2>Як грати</h2>
+<p>Натисніть по кнопці на кожному геймпаді, щоб приєднатися. Можна поєднувати геймпад і клавіатуру. У меню хрестовина змінює режим і локацію, A починає гру, X відкриває підказки.</p>
+<table><tr><th>Дія</th><th>Геймпад</th><th>Migill</th><th>Sproot</th></tr>
+<tr><td>Рух</td><td>Лівий стік</td><td>W A S D</td><td>Стрілки</td></tr>
+<tr><td>Погляд</td><td>Правий стік</td><td>Q / E</td><td>, / .</td></tr>
+<tr><td>Модуль, схованка, вихід</td><td>X / □</td><td>F</td><td>J</td></tr>
+<tr><td>Дим</td><td>B / ○</td><td>G</td><td>K</td></tr>
+<tr><td>Оглушення</td><td>Y / △</td><td>R</td><td>L</td></tr>
+<tr><td>Стрибок</td><td>A / ×</td><td>Пробіл</td><td>M</td></tr>
+<tr><td>Камера</td><td>R3</td><td>C</td><td>N</td></tr>
+<tr><td>Пауза</td><td>Start</td><td colspan="2">Esc</td></tr></table>
+<p>На мапі жовті ромби позначають модулі, блакитні квадрати — схованки, червоні точки — патрулі. Якщо шкала уваги заповниться, повернешся на старт зі знахідками. Ховайся за контейнерами або всередині схованок. Дим триває 4 с. Оглушення працює лише поблизу самотньої цілі.</p>
+<p>На станції під час слабкої гравітації можна перестрибувати вантаж. У кооперації дістаньтесь виходу вдвох. Через 3 хв у дуелі перемагає той, хто зібрав більше модулів. За рівності — нічия.</p>
+<button id="back">← Назад &nbsp; B / Esc</button></article></section>
+<!--GAME-->
+</body></html>

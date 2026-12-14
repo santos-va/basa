@@ -27,3 +27,16 @@ LocalAssets/
 *.zip
 *.uasset
 *.umap
+
+# Local browser build dependencies and test executables
+/Prototype/node_modules/
+/work/
+
+# Only the original BASA kit produced by Art/build.py is approved here.
+!/Art/Generated/BasaKit.blend
+!/Art/Generated/SM_Cargo.fbx
+!/Art/Generated/SM_Core.fbx
+!/Art/Generated/SM_Drone.fbx
+!/Art/Generated/SM_Locker.fbx
+!/Art/Generated/SM_Migill.fbx
+!/Art/Generated/SM_Sproot.fbx

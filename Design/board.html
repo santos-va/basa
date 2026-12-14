@@ -1,0 +1,130 @@
+<!doctype html><html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BASA • Майстерня мапи</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#eaf1f8;background:#0a101a;font:14px Arial,sans-serif;--line:#27354a;--lime:#cafa62}header{height:66px;padding:0 24px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:20px;background:#0e1624}
+strong{font:bold italic 30px Arial;letter-spacing:-2px}header b{color:#92a4bc;font-weight:400}#status{margin-left:auto;color:var(--lime);font:13px monospace}
+main{display:grid;grid-template-columns:265px 1fr 245px;height:calc(100dvh - 66px)}aside{padding:21px 18px;background:#101927;border-right:1px solid var(--line);overflow:auto}aside:last-child{border:0;border-left:1px solid var(--line)}
+h3{margin:0 0 12px;color:#90a4bf;text-transform:uppercase;letter-spacing:1.55px;font:700 11px monospace}hr{border:none;border-top:1px solid var(--line);margin:20px 0}
+button,input{padding:11px 9px;border-radius:7px;background:#19263a;color:inherit;border:1px solid #34445a;font:inherit;width:100%}button{cursor:pointer}button:hover{border-color:white}.on{color:#132011;background:var(--lime);border-color:var(--lime);font-weight:bold}.row{display:flex;gap:6px;margin-bottom:7px}#colors{display:flex;gap:12px;margin:17px 4px}#colors button{width:26px;height:26px;border-radius:50%;border:0}#colors .on{outline:2px solid white;outline-offset:3px}input{background:#0b121e}p,li{font-size:13px;line-height:1.55;color:#b1c2d7}ol{padding-left:22px}li{margin:10px 0;overflow-wrap:anywhere}#drawing{position:relative;min-width:0;min-height:0;overflow:hidden;background:radial-gradient(#17263a,#090e17)}
+canvas{height:100%;width:100%;touch-action:none;cursor:crosshair;display:block}#coord{position:absolute;bottom:10px;left:15px;pointer-events:none;color:#aec4d4;font:12px monospace}
+a{color:inherit}small{display:block;color:#a5bad1;line-height:1.5;margin:12px 0}label{display:flex;gap:10px;align-items:center;margin:14px 0}i{width:14px;height:14px;border:2px solid #b2c2d7;background:#334760;border-radius:3px}#note{margin-bottom:6px}
+@media(max-width:1000px){main{grid-template-columns:218px 1fr}aside:last-child{display:none}header b{display:none}aside{padding:16px 12px}}
+@media(max-width:600px){main{grid-template-columns:1fr;grid-template-rows:1fr 200px}#drawing{grid-row:1}header{height:52px;padding:0 12px}main{height:calc(100dvh - 52px)}aside{padding:10px}hr,h3{display:none}.row{margin-bottom:4px}button{padding:6px}#colors{margin:8px}}
+</style>
+<header><strong>BASA</strong><b> / &nbsp; Майстерня мапи</b><span id="status">Завантажую…</span></header>
+<main><aside>
+<h3>Локація</h3><div class="row"><button id="s">Орбіта</button><button id="y">Двір</button></div><hr>
+<h3>Інструмент</h3>
+<div id="tools"><div class="row"><button data-t="line">✎ Олівець</button><button data-t="arrow">↗ Стрілка</button></div>
+<div class="row"><button data-t="rect">▭ Зона</button><button data-t="pin">⊙ Мітка</button></div></div>
+<div id="colors"></div>
+<input id="note" placeholder="Підпис до наступної позначки" maxlength="120">
+<small>Малюй на плані. Для мітки впиши ідею й клацни в потрібному місці.</small>
+<div class="row"><button id="undo">↶ Назад</button><button id="redo">↷ Повтор</button></div>
+<button id="export">Зберегти PNG ↓</button><hr>
+<small>1 клітинка = 1 м. Позначки зберігаються у проєкті автоматично. Геометрію рівня вони не змінюють.</small>
+</aside>
+<div id="drawing"><canvas></canvas><span id="coord"></span></div>
+<aside><h3>Умовні позначення</h3>
+<label><b style="color:#5ceaf3">1</b>Migill &nbsp; <b style="color:#ff806b">2</b>Sproot</label>
+<label><i style="border-color:#52e2eb;background:#195365"></i>Схованка</label>
+<label><i></i>Контейнер</label>
+<label><i style="background:#cafa62;transform:rotate(45deg);border:0"></i>Модуль</label>
+<label><i style="background:#ff7566;border-radius:100%;border:0"></i>Патруль на старті</label>
+<label><i style="border-color:#e1ad75;background:#59452f"></i>Арка й фасад</label>
+<hr><h3 id="count"></h3><ol id="list"></ol><p id="empty">Тут з’являться твої позначки. Додай, наприклад, маршрут через арку або місце для нового укриття.</p>
+</aside></main>
+<script>
+const $=s=>document.querySelector(s),c=$('canvas'),g=c.getContext('2d'),plan=__PLAN__;
+let data,room='station',tool='line',ink='lime',draft=null,saving=false,version=0,dirty=false,zoom,ox,oy;
+const colors={lime:'#cafa62',aqua:'#5ceaf3',coral:'#ff806b',lilac:'#be9bff'},redone={station:[],yard:[]};
+const X=x=>ox+zoom*x,Y=z=>oy+zoom*z;
+const label={line:'Штрих',arrow:'Напрямок',rect:'Зона',pin:'Мітка'};
+function paint(){
+ const d=window.devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;
+ if(c.width!==Math.round(w*d)||c.height!==Math.round(h*d)){c.width=w*d;c.height=h*d}
+ g.setTransform(d,0,0,d,0,0);zoom=Math.min(w/36,h/40);ox=w/2;oy=h/2;
+ g.fillStyle=room==='station'?'#0c1421':'#1b1520';g.fillRect(0,0,w,h);
+ function line(x,z,a,b,col,l=1){g.strokeStyle=col;g.lineWidth=l;g.beginPath();g.moveTo(X(x),Y(z));g.lineTo(X(a),Y(b));g.stroke()}
+ for(let i=-18;i<=18;i++){
+  const color=i%4?'#283344':'#36485d';if(Math.abs(i)<=16)line(i,-18,i,18,color,.7);line(-16,i,16,i,color,.7)
+ }
+ function text(s,x,z,col,size=11){g.font='bold '+size+'px Arial';g.fillStyle=col;g.textAlign='center';g.fillText(s,X(x),Y(z)+size*.33)}
+ function dot(x,z,r,col){g.beginPath();g.arc(X(x),Y(z),r*zoom,0,7);g.fillStyle=col;g.fill()}
+ for(const [x,z,a,b,_,t] of plan.blocks){
+  g.fillStyle=['#35485b','#354866','#174f5e','#594331'][t];g.strokeStyle=['#647189','#95aac1','#5ceaf3','#e9ae72'][t];g.lineWidth=1.5;
+  g.fillRect(X(x-a/2),Y(z-b/2),a*zoom,b*zoom);g.strokeRect(X(x-a/2),Y(z-b/2),a*zoom,b*zoom);
+  if(t===1){for(const k of [-.25,0,.25])line(x+k*a,z-.32*b,x+k*a,z+.32*b,'#637993')}
+  if(t===2)text('Ⅱ',x,z,colors.aqua);
+ }
+ for(const [x,z] of plan.loot){g.save();g.translate(X(x),Y(z));g.rotate(.7854);g.fillStyle=colors.lime;g.fillRect(-zoom*.37,-zoom*.37,zoom*.74,zoom*.74);g.restore()}
+ for(const [x,z] of plan.bots){dot(x,z,.85,'#ff746026');dot(x,z,.38,colors.coral)}
+ plan.spawn.forEach(([x,z],i)=>{dot(x,z,.81,i?colors.coral:colors.aqua);text(i+1,x,z,'#090e17')});
+ text('АРКА',0,9,'#ffce98');text('ВИХІД',...plan.exit,colors.lime);text('СТАРТ',0,17.42,'#e3edf8');
+ const marks=data?.[room]||[];
+ for(const [i,m] of [...marks,...draft?[draft]:[]].entries()){
+  const [a,b]=m.pts[0],[x,z]=m.pts.at(-1),col=colors[m.ink];g.lineCap='round';g.lineJoin='round';g.strokeStyle=col;g.lineWidth=3;
+  if(m.kind==='rect'){g.fillStyle=col+'27';g.fillRect(X(a),Y(b),(x-a)*zoom,(z-b)*zoom);g.strokeRect(X(a),Y(b),(x-a)*zoom,(z-b)*zoom)}
+  else if(m.kind!=='pin'){
+   g.beginPath();for(const [u,v] of m.pts)g.lineTo(X(u),Y(v));g.stroke();
+   if(m.kind==='arrow'){const t=Math.atan2(z-b,x-a);for(const q of [-.44,.44])line(x,z,x-.94*Math.cos(t+q),z-.94*Math.sin(t+q),col,3)}
+  }
+  if(m.kind==='pin'||m.label){dot(a,b,Math.max(.61,10/zoom),col);text(i+1,a,b,'#08101b')}
+  else if(m.pts.length===1)dot(a,b,.12,col)
+ }
+}
+function refresh(){
+ $('#s').className=room==='station'?'on':'';$('#y').className=room==='yard'?'on':'';
+ for(const b of document.querySelectorAll('[data-t]'))b.className=b.dataset.t===tool?'on':'';
+ for(const b of $('#colors').children)b.className=b.id===ink?'on':'';
+ const marks=data?.[room]||[];$('#count').textContent='Позначки · '+marks.length;$('#empty').hidden=!!marks.length;
+ $('#list').replaceChildren(...marks.map(m=>{const el=document.createElement('li');el.textContent=m.label||label[m.kind];el.style.color=colors[m.ink];return el}));paint()
+}
+async function save(){
+ dirty=true;if(saving)return;saving=true;$('#status').textContent='Зберігаю…';
+ try{
+  while(dirty){
+    dirty=false;
+    const r=await fetch('/marks',{method:'POST',headers:{'X-Board':'__KEY__','Content-Type':'application/json'},body:JSON.stringify(data)});
+    if(!r.ok)throw Error(r.status);
+    data.revision=(await r.json()).revision;
+  }
+  $('#status').textContent='✓ Збережено · '+data.revision;
+ }catch(e){dirty=true;$('#status').textContent='Не збережено · '+e.message+' · збережи PNG'}
+ finally{saving=false}
+}
+function pt(e){const r=c.getBoundingClientRect();return [e.clientX-r.left-ox,e.clientY-r.top-oy].map(v=>Math.max(-19,Math.min(19,Math.round(v/zoom*100)/100)))}
+c.onpointerdown=e=>{
+ if(!data||draft||e.button!==0)return;
+ if(data[room].length>=240){$('#status').textContent='Ліміт 240 позначок';return}
+ c.setPointerCapture(e.pointerId);draft={kind:tool,ink,label:$('#note').value.trim(),pts:[pt(e)]};paint()
+};
+c.onpointermove=e=>{
+ const p=pt(e);$('#coord').textContent=p.join('  /  ')+' м';
+ if(!draft||!c.hasPointerCapture(e.pointerId))return;
+ if(tool==='line'&&draft.pts.length<1200)draft.pts.push(p);
+ if(tool==='arrow'||tool==='rect')draft.pts[1]=p;paint()
+};
+c.onpointerup=e=>{
+ if(!draft||!c.hasPointerCapture(e.pointerId))return;
+ if(tool==='arrow'||tool==='rect')draft.pts[1]=pt(e);
+ data[room].push(draft);draft=null;redone[room]=[];$('#note').value='';refresh();save()
+};
+c.onpointercancel=()=>{draft=null;paint()};
+$('#undo').onclick=()=>{if(data?.[room].length){redone[room].push(data[room].pop());refresh();save()}};
+$('#redo').onclick=()=>{if(data&&redone[room].length){data[room].push(redone[room].pop());refresh();save()}};
+$('#export').onclick=()=>{const a=document.createElement('a');a.href=c.toDataURL();a.download='BASA-'+room+'.png';a.click()};
+$('#s').onclick=()=>{room='station';refresh()};$('#y').onclick=()=>{room='yard';refresh()};
+for(const b of document.querySelectorAll('[data-t]'))b.onclick=()=>{tool=b.dataset.t;refresh()};
+for(const id in colors){const b=document.createElement('button');b.style.background=colors[id];b.id=id;b.title=id;b.onclick=()=>{ink=id;refresh()};$('#colors').appendChild(b)}
+window.onresize=paint;
+window.onbeforeunload=e=>{if(saving||dirty){e.preventDefault();e.returnValue=true}};
+async function sync(){
+ if(dirty||saving||draft)return;
+ try{const r=await fetch('/marks');const d=await r.json();
+ if(!dirty&&!saving&&!draft&&(!data||d.revision>data.revision)){data=d;redone.station=[];redone.yard=[];refresh()}
+ if(!dirty&&!saving)$('#status').textContent='✓ Збережено · '+data.revision
+ }catch{$('#status').textContent='Немає зв’язку'}
+}
+refresh();sync();setInterval(sync,1500);
+</script></html>
