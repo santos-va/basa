@@ -81,3 +81,5 @@ All seven C++17 fixtures passed with warnings treated as errors: round, routes, 
 ## Pipe bench · 2026-12-14
 
 Santos felt the drawer and grinder cues on the previous physical build and assigned the rotating gesture to the pipe. Eight C++17 fixtures passed after the change. The new pipe fixture covers shared residue, private inventories, successful and cancelled transactions, both player slots, exact 30/15-second phase boundaries, the slower partner signal and recovery. Door tests check that only the player with a headache loses 25% of positive alignment progress. Street haptics tests distinguish seven intermediate pipe detents from one grinder press. A first UE build exposed a checked-format error in the HUD; the corrected Linux Development package built successfully.
+
+In the packaged keyboard run the shared counter went from 0 to 2 to 4, then back to 0 after direct use. The HUD showed the high first, followed by headache and recovery. During headache a half-second call showed partial progress; a full hold delivered the partner's message. The portable tests verified ingredient accounting for crafted hash separately from that run.
