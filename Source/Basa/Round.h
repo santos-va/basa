@@ -1,5 +1,6 @@
 #pragma once
 #include "DoorGeometry.h"
+#include "WorldContact.h"
 
 // Portable simulation. Metres, seconds, Y up. The host samples both pads before each tick.
 namespace basa {
@@ -65,6 +66,8 @@ struct Round {
     Drone bots[Patrols]{};
     Cloud fog[Players]{};
     int owner[Caches]{};
+    WorldContact contacts[Players]{};
+    bool pushingSolid[Players]{};
     bool low() const {return station && tick%(14*Rate)>=8*Rate;}
     int remaining(int i) const {
         return coop?Caches-p[0].score-p[1].score:3-p[i].score;
@@ -154,6 +157,7 @@ struct Round {
         if(a.y>3.1f){a.y=3.1f;a.vy=0;}
     }
     void step(const Pad (&pads)[2]){
+        for(auto& contact:contacts) contact=WorldContact::None;
         if(result)return;
         tick++;patrol();
         int pressed[2],act[2],id[2],hit[2];
@@ -164,13 +168,18 @@ struct Round {
             a.stunned=clamp(a.stunned-Dt,0,5);
             a.shield=clamp(a.shield-Dt,0,8);
             a.smoke=clamp(a.smoke-Dt,0,12);
-            if(a.done || a.stunned>0 || a.locker>=0)continue;
+            if(a.done || a.stunned>0 || a.locker>=0){pushingSolid[i]=false;continue;}
             if((pressed[i]&Jump) && a.vy==0)a.vy=6;
             // Both inputs use the axes of the shared view: +x right, -z up.
             if(k.x!=0 || k.z!=0){a.facingX=k.x;a.facingZ=k.z;}
             const float speed=4.8f*Dt/clamp(__builtin_sqrtf(sq(k.x)+sq(k.z)),1,2);
+            const float x=a.x, z=a.z, fallSpeed=-a.vy;
             move(a,k.x*speed,k.z*speed);
-            if((pressed[i]&Smoke) && a.smoke<=0){fog[i]={a.x,a.z,4};a.smoke=12;}
+            const bool blocked=(sq(k.x)>.04f && a.x==x) || (sq(k.z)>.04f && a.z==z);
+            if(blocked && !pushingSolid[i]) recordContact(contacts[i],WorldContact::Bump);
+            pushingSolid[i]=blocked;
+            if(fallSpeed>1.8f && a.vy==0) recordContact(contacts[i],WorldContact::Land);
+            if((pressed[i]&Smoke) && a.smoke<=0){fog[i]={a.x,a.z,4};a.smoke=12;recordContact(contacts[i],WorldContact::SmokeReleased);}
         }
         // Resolve commands from the same world snapshot. Alternate priority on exact ties.
         for(int i=0;i<2;i++){
@@ -179,13 +188,33 @@ struct Round {
         for(int j=0;j<2;j++){
             int i=(j+tick)%2;auto& a=p[i];
             if(a.done || a.stunned>0)continue;
-            if(hit[i]==Patrols){p[1-i].stunned=2;p[1-i].shield=6;continue;}
-            if(hit[i]>=0){bots[hit[i]].disabled=5;continue;}
+            if(hit[i]==Patrols){
+                p[1-i].stunned=2;p[1-i].shield=6;
+                recordContact(contacts[i],WorldContact::StunDealt);
+                recordContact(contacts[1-i],WorldContact::StunReceived);
+                continue;
+            }
+            if(hit[i]>=0){
+                if(bots[hit[i]].disabled<=0) recordContact(contacts[i],WorldContact::StunDealt);
+                bots[hit[i]].disabled=5;continue;
+            }
             if(pressed[i]&Use)switch(act[i]){
-                case Take: if(!owner[id[i]]){owner[id[i]]=i+1;a.score++;}break;
-                case Hide: if(p[1-i].locker!=id[i])a.locker=id[i];break;
-                case Leave:a.locker=-1;break;
-                case Finish:a.done=true;break;
+                case Take:
+                    if(!owner[id[i]]){
+                        owner[id[i]]=i+1;a.score++;
+                        recordContact(contacts[i],WorldContact::ModuleTaken);
+                    } else recordContact(contacts[i],WorldContact::Blocked);
+                    break;
+                case Hide:
+                    if(p[1-i].locker!=id[i]){
+                        a.locker=id[i];recordContact(contacts[i],WorldContact::Hidden);
+                    } else recordContact(contacts[i],WorldContact::Blocked);
+                    break;
+                case Leave:
+                    a.locker=-1;recordContact(contacts[i],WorldContact::LeftLocker);break;
+                case Finish:
+                    a.done=true;recordContact(contacts[i],WorldContact::ExitReached);break;
+                case Wait: recordContact(contacts[i],WorldContact::Blocked);break;
                 default:break;
             }
         }
@@ -199,6 +228,7 @@ struct Round {
             }
             a.alert=clamp(a.alert+Dt*(seen?.56f:-.85f),0,1);
             if(a.alert>=1){
+                recordContact(contacts[&a-p],WorldContact::Caught);
                 a.x=(&a==p?-1.25f:1.25f);a.z=16;a.y=a.vy=a.alert=0;a.shield=3;
             }
         }

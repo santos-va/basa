@@ -36,16 +36,36 @@ struct StreetTask {
         int a=int(pos), b=a+1<count?a+1:a;
         return (StreetBass[a]+(StreetBass[b]-float(StreetBass[a]))*(pos-a))/255.f;
     }
+    static constexpr float PressureTolerance=.13f, CatchPressure=.45f;
+    bool alignedWithTarget(const Grip& grip) const {
+        const float angle=std::atan2(grip.orientationY,grip.orientationX);
+        return std::hypot(grip.orientationX,grip.orientationY)>.3f &&
+               std::abs(std::remainder(angle-targetAngle,6.2831853f))<.40f;
+    }
+    bool inPressureZone(const Grip& grip) const {
+        const float mean=(grip.leftPressure+grip.rightPressure)*.5f;
+        return std::abs(mean-targetPressure)<PressureTolerance &&
+               grip.leftPressure>.06f && grip.rightPressure>.06f;
+    }
+    bool canCatch(const Person& p) const {
+        return ticks*Dt>=3.25f && slide>.018f && p.z<=11.35f && std::abs(p.x+1.25f)<1.1f;
+    }
+    static float deckExposure(const Person& p) {
+        return clamp((17.f-p.z)/1.4f,0,1)*clamp((2.f-std::abs(p.x+1.25f))/.7f,0,1);
+    }
+    float deckForce(const Person& p, int tick) const {
+        return bass>.72f ? bass*std::sin(tick*Dt*5.4f)*deckExposure(p) : 0.f;
+    }
     void updateFloor(Person& p,const Pad& pad,const Grip& grip) {
         const float time=ticks*Dt;
-        const float spatial=clamp((17.f-p.z)/1.4f,0,1)*clamp((2.f-std::abs(p.x+1.25f))/.7f,0,1);
+        const float spatial=deckExposure(p);
         // Reset the response at track boundaries. The sub's output and the table use the cue clock.
         if (ticks==3*Rate || ticks==11*Rate) bass=0;
         const float power=cue(time);
         bass+=(power-bass)*Dt/(power>bass?.04f:.18f);
         const float phase=time*5.4f;
         warning=cue(time+.2f)*std::sin(phase+1.08f)*spatial;
-        const float shove=bass>.72f?bass*std::sin(phase)*spatial:0.f;
+        const float shove=deckForce(p,ticks);
         tilt=clamp(tilt+(shove*3.f+pad.x*1.7f-tilt*.75f)*Dt,-1,1);
         if (std::abs(tilt)>.84f) {
             p.z=std::min(16.2f,p.z+.38f);tilt*=.46f;
@@ -54,8 +74,7 @@ struct StreetTask {
         const float drive=std::max(0.f,bass-.42f)*.265f;
         velocity=std::max(0.f,velocity+(drive-.012f-velocity*.48f)*Dt);
         slide+=velocity*Dt;
-        if (time>=3.25f && slide>.018f && p.z<=11.35f && std::abs(p.x+1.25f)<1.1f &&
-            grip.leftPressure>.45f && grip.rightPressure>.45f) finish(Outcome::Success);
+        if (canCatch(p) && grip.leftPressure>CatchPressure && grip.rightPressure>CatchPressure) finish(Outcome::Success);
         else if(slide>=1 || time>=17.f) finish(Outcome::Dropped);
     }
     void updateTool(const Grip& grip) {
@@ -69,11 +88,8 @@ struct StreetTask {
         }
         pressure=(grip.leftPressure+grip.rightPressure)*.5f;
         requestedAngle=std::atan2(grip.orientationY,grip.orientationX);
-        const float error=std::abs(std::remainder(requestedAngle-targetAngle,6.2831853f));
-        const bool aimed=std::hypot(grip.orientationX,grip.orientationY)>.3f && error<.40f;
-        const bool pressed=std::abs(pressure-targetPressure)<.13f &&
-            grip.leftPressure>.06f && grip.rightPressure>.06f;
-        progress=clamp(progress+Dt*(aimed && pressed?.54f:-.07f),0,1);
+        const bool onTarget=alignedWithTarget(grip) && inPressureZone(grip);
+        progress=clamp(progress+Dt*(onTarget?.54f:-.07f),0,1);
         if (progress>=1) finish(Outcome::Success);
     }
 };

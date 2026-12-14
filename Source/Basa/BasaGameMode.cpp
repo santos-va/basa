@@ -1,4 +1,5 @@
 #include "BasaGameMode.h"
+#include "WorldHapticCues.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "CanvasItem.h"
@@ -83,17 +84,64 @@ void ABasaGameMode::BeginPlay()
     BuildRoom();
 }
 
-void ABasaGameMode::StopLockFeedback()
+void ABasaGameMode::StopTouchFeedback()
 {
-    LockOutput.Reset();
-    LockCues.reset();
-    PhysicalLockOwner = INDEX_NONE;
+    for (int32 Slot = 0; Slot < basa::Players; ++Slot)
+    {
+        TouchOutput[Slot].Reset();
+        LockCues[Slot].reset();
+        StreetCues[Slot].reset();
+        UsingGamepad[Slot] = false;
+    }
+}
+
+void ABasaGameMode::UpdateTouchFeedback(int32 Slot, const basa::Grip& Physical)
+{
+    auto& Output = TouchOutput[Slot];
+    auto* PC = Pads[Slot].Get();
+    const auto* Player = PC->GetLocalPlayer();
+    if (!UsingGamepad[Slot] || !Player)
+    {
+        Output.Reset();
+        LockCues[Slot].reset();
+        StreetCues[Slot].reset();
+        return;
+    }
+
+    const auto& Task = Street.tasks[Slot];
+    float BandStart = -1.f, BandEnd = -1.f;
+    if (Door.owner == Slot)
+    {
+        BandStart = Door.targetPressure - Door.PressureTolerance;
+        BandEnd = Door.targetPressure + Door.PressureTolerance;
+    }
+    else if (Task.action == basa::StreetAction::Floor && Task.canCatch(Game.p[Slot]))
+    {
+        BandStart = Task.CatchPressure;
+        BandEnd = 1.f;
+    }
+    else if (Task.action != basa::StreetAction::None && Task.action != basa::StreetAction::Floor)
+    {
+        BandStart = Task.targetPressure - Task.PressureTolerance;
+        BandEnd = Task.targetPressure + Task.PressureTolerance;
+    }
+    Output.Update(Player->GetControllerId(), Game.result ? -1.f : BandStart, BandEnd, PC);
+    basa::DoorPulse Lock;
+    if (Door.owner == Slot)
+        Lock = LockCues[Slot].step(Door, Physical);
+    else
+        LockCues[Slot].reset();
+    auto Tool = StreetCues[Slot].step(Task, Physical, Game.p[Slot]);
+    auto Contact = basa::worldHapticPulse(Game, Door, Slot);
+    // An object transition takes precedence over an incidental touch during the same tick.
+    const auto Cue = Lock.milliseconds ? Lock : Tool.milliseconds ? Tool : Contact;
+    if (Cue.milliseconds) Output.Pulse(Cue.low, Cue.high, Cue.milliseconds);
 }
 
 void ABasaGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     if (MapOpen) GetWorld()->bShouldSimulatePhysics = PhysicsBeforeMap;
-    StopLockFeedback();
+    StopTouchFeedback();
     StopFloorAudio();
     Super::EndPlay(EndPlayReason);
 }
@@ -131,9 +179,9 @@ void ABasaGameMode::Tick(float DeltaSeconds)
     const bool FeedbackFocused = FApp::HasFocus();
     ON_SCOPE_EXIT {
         SyncFloorAudio();
-        if (Lobby || Suspended || MapOpen || Game.result || Door.owner < 0 ||
+        if (Lobby || Suspended || MapOpen ||
             !FeedbackFocused || !Pads[0].IsValid() || !Pads[1].IsValid())
-            StopLockFeedback();
+            StopTouchFeedback();
     };
     if(!Pads[0].IsValid()||!Pads[1].IsValid()) return;
     FrameArena();
@@ -153,15 +201,20 @@ void ABasaGameMode::Tick(float DeltaSeconds)
             const float V=PC->GetInputAnalogKeyState(Key);
             return FMath::Sign(V)*FMath::Max(0.f,(FMath::Abs(V)-.16f)/.84f);
         };
-        auto Digital=[Keyboard](FKey Plus,FKey Minus)
+        bool PadUsed = false, KeysUsed = false;
+        auto Digital=[Keyboard, &KeysUsed](FKey Plus,FKey Minus)
         {
-            return float(Keyboard->IsInputKeyDown(Plus))-float(Keyboard->IsInputKeyDown(Minus));
+            bool Up = Keyboard->IsInputKeyDown(Plus), Down = Keyboard->IsInputKeyDown(Minus);
+            KeysUsed |= Up || Down;
+            return float(Up)-float(Down);
         };
         auto& K=Input[I];
         K.x=FMath::Clamp(Axis(EKeys::Gamepad_LeftX)+Digital(I?EKeys::Right:EKeys::D,I?EKeys::Left:EKeys::A),-1.f,1.f);
         K.z=FMath::Clamp(-Axis(EKeys::Gamepad_LeftY)+Digital(I?EKeys::Down:EKeys::S,I?EKeys::Up:EKeys::W),-1.f,1.f);
         auto Bind=[&](int Mask,FKey Button,FKey Key)
         {
+            PadUsed |= PC->IsInputKeyDown(Button) || PC->WasInputKeyJustPressed(Button);
+            KeysUsed |= Keyboard->IsInputKeyDown(Key) || Keyboard->WasInputKeyJustPressed(Key);
             if(PC->IsInputKeyDown(Button)||Keyboard->IsInputKeyDown(Key)) K.keys|=Mask;
             if(PC->WasInputKeyJustPressed(Button)||Keyboard->WasInputKeyJustPressed(Key)) Pressed[I]|=Mask;
         };
@@ -209,6 +262,11 @@ void ABasaGameMode::Tick(float DeltaSeconds)
         Bind(basa::Smoke,EKeys::Gamepad_FaceButton_Right,I?EKeys::K:EKeys::G);
         Bind(basa::Stun,EKeys::Gamepad_FaceButton_Top,I?EKeys::L:EKeys::R);
         Bind(basa::Jump,EKeys::Gamepad_FaceButton_Bottom,I?EKeys::M:EKeys::SpaceBar);
+        PadUsed |= Physical.engage || Physical.leftPressure>.08f || Physical.rightPressure>.08f ||
+            FMath::Abs(Physical.orientationX)+FMath::Abs(Physical.orientationY)>.3f ||
+            Axis(EKeys::Gamepad_LeftX)!=0 || Axis(EKeys::Gamepad_LeftY)!=0;
+        KeysUsed |= Keyboard->IsInputKeyDown(GripKey) || Keyboard->IsInputKeyDown(I?EKeys::O:EKeys::Q);
+        if (PadUsed || KeysUsed) UsingGamepad[I] = PadUsed && !KeysUsed;
     }
     if (!Game.result && (Tap(EKeys::Tab) || Tap(EKeys::Gamepad_Special_Left)))
     {
@@ -243,7 +301,7 @@ void ABasaGameMode::Tick(float DeltaSeconds)
             const bool Team=Game.coop, Orbit=Game.station;
             Street=basa::StreetPlay{};Door=basa::DoorInteraction{};
             Game=basa::Round{};Game.coop=Team;Game.station=Orbit;
-            BuildRoom();return;
+            StopTouchFeedback();BuildRoom();return;
         }
         if(Game.result)
         {
@@ -253,7 +311,7 @@ void ABasaGameMode::Tick(float DeltaSeconds)
                 Street=basa::StreetPlay{};Door=basa::DoorInteraction{};
                 Game=basa::Round{};Game.coop=Team;Game.station=Orbit;
                 Game.p[0].previous=Game.p[1].previous=basa::Jump;
-                BuildRoom();
+                StopTouchFeedback();BuildRoom();
             }
             return;
         }
@@ -290,27 +348,6 @@ void ABasaGameMode::Tick(float DeltaSeconds)
         const int PrevPeeker=Door.peeker, PrevOwner=Door.owner, PrevStage=Door.stage;
         const bool WasLocked=Door.locked, WasOpen=Door.open;
         Door.step(Game,Step,Grips,Street);
-        if (PrevOwner != Door.owner)
-            StopLockFeedback();
-        if (Door.owner >= 0 && FeedbackFocused)
-        {
-            const auto& Physical = PhysicalGrips[Door.owner];
-            // Keyboard pressure is synthesized. Only the player's real grip drives feedback.
-            if (Physical.engage || Physical.leftPressure > .08f || Physical.rightPressure > .08f ||
-                FMath::Abs(Physical.orientationX) + FMath::Abs(Physical.orientationY) > .3f)
-                PhysicalLockOwner = Door.owner;
-            if (PhysicalLockOwner == Door.owner)
-            {
-                const auto* Player = Pads[Door.owner]->GetLocalPlayer();
-                if (Player)
-                {
-                    LockOutput.Update(Player->GetControllerId(), Door.targetPressure - Door.PressureTolerance,
-                                      Door.targetPressure + Door.PressureTolerance, Pads[Door.owner].Get());
-                    const auto Cue = LockCues.step(Door, Physical);
-                    if (Cue.milliseconds > 0) LockOutput.Pulse(Cue.low, Cue.high, Cue.milliseconds);
-                }
-            }
-        }
         if(PrevPeeker!=Door.peeker || PrevOwner!=Door.owner || PrevStage!=Door.stage ||
            WasLocked!=Door.locked || WasOpen!=Door.open)
             UE_LOG(LogTemp,Display,TEXT("BASA door peeker=%d owner=%d stage=%d locked=%d open=%d tick=%d"),
@@ -320,7 +357,12 @@ void ABasaGameMode::Tick(float DeltaSeconds)
             if(Before[I]!=Street.tasks[I].action)
                 UE_LOG(LogTemp,Display,TEXT("BASA street player=%d from=%d to=%d outcome=%d tick=%d"),
                     I+1,int(Before[I]),int(Street.tasks[I].action),int(Street.tasks[I].outcome),Game.tick);
-        Game.step(Step);Accumulator-=basa::Dt;
+        Game.step(Step);
+        if (FeedbackFocused)
+            for (int32 Slot = 0; Slot < basa::Players; ++Slot)
+                UpdateTouchFeedback(Slot, PhysicalGrips[Slot]);
+        Accumulator -= basa::Dt;
+        if (Game.result) break;
     }
     SyncScene();
     UpdateStreetProp();

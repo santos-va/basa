@@ -46,6 +46,26 @@ let coop=true,station=false,phase='menu',world,level,quality=0,ratio=1,dirty=tru
 let mapOpen=false,returnFocus,skipMapElapsed=false;
 let audio,previousTime=0,acc=0,elapsed=0,frames=0;
 const held=new Set(),tapped=new Set(),pads=[null,null],before=[0,0],latch=[0,0];
+// Keep each player's last input source so a keyboard player never vibrates an idle pad.
+const padDriving=[false,false],keyboardLatch=[0,0],activeActuators=[null,null];
+function stopTouch(){
+    for(const actuator of activeActuators){
+        try{actuator?.reset?.()?.catch(()=>{});}catch{}
+    }
+    activeActuators.fill(null);
+}
+function touch(slot,pad,contact){
+    const actuator=pad?.vibrationActuator;
+    if(!contact || !actuator?.playEffect)return;
+    const values=new Float32Array(sim.memory.buffer,sim.contactPulse(contact),3);
+    const [strongMagnitude,weakMagnitude,duration]=values;
+    if(!duration)return;
+    try{
+        const result=actuator.playEffect('dual-rumble',{duration,strongMagnitude,weakMagnitude});
+        activeActuators[slot]=actuator;
+        result?.catch(()=>{}); // Browser policy or a disconnected device may reject playback.
+    }catch{}
+}
 const panes=names.map((name,i)=>{
     const pane=document.createElement('section');pane.className='hud';pane.style.setProperty('--accent',colors[i]);
     pane.innerHTML='<header><span class="number">'+(i+1)+'</span><b>'+name+'</b><strong></strong></header><div class="warn"><div></div></div><div class="info"><small></small><span class="prompt"></span></div><div class="foot"><span></span><span></span></div>';
@@ -115,18 +135,20 @@ function setVisibility(){
 }
 function setMap(open){
     mapOpen=open;
+    if(open)stopTouch();
     if(open){
         returnFocus=document.activeElement;
         $('#map-place').textContent=(station?'Станція «Орбіта»':'Нічний двір')+' · '+(coop?'Кооперація':'Дуель');
     }
     // Keep the underlying phase, fixed-step remainder and round intact.
-    setVisibility();held.clear();tapped.clear();latch.fill(0);resize();
+    setVisibility();held.clear();tapped.clear();latch.fill(0);keyboardLatch.fill(0);resize();
     skipMapElapsed=!open && phase==='play';
     if(open)closeMap.focus({preventScroll:true});
     else if(returnFocus?.getClientRects().length)returnFocus.focus({preventScroll:true});
 }
 function show(next){
-    phase=next;dirty=true;acc=0;tapped.clear();latch.fill(0);elapsed=frames=0;
+    if(next!=='result')stopTouch();
+    phase=next;dirty=true;acc=0;tapped.clear();latch.fill(0);keyboardLatch.fill(0);elapsed=frames=0;
     mapOpen=false;skipMapElapsed=false;setVisibility();help.hidden=true;
     $('#choices').hidden=next!=='menu';$('#home').hidden=next==='menu';
     $('footer span:last-child').hidden=next!=='menu';
@@ -183,7 +205,7 @@ addEventListener('keydown',e=>{
 });
 addEventListener('keyup',e=>held.delete(e.code));
 function pause(){
-    held.clear();tapped.clear();if(phase==='play')show('pause');
+    stopTouch();held.clear();tapped.clear();if(phase==='play')show('pause');
 }
 addEventListener('blur',pause);document.addEventListener('visibilitychange',()=>{if(document.hidden)pause();});
 const layouts=[
@@ -196,7 +218,7 @@ function poll(){
     try{all=Array.from(navigator.getGamepads?.()||[]).filter(p=>p?.connected);}catch{}
     for(let i=0;i<2;i++)if(pads[i]!=null && !all.some(p=>p.index===pads[i])){
         if(phase==='play')screenCommand=true;
-        pads[i]=null;before[i]=latch[i]=0;pause();
+        pads[i]=null;padDriving[i]=false;before[i]=latch[i]=keyboardLatch[i]=0;pause();
     }
     for(const g of all)if(!pads.includes(g.index)&&pads.includes(null)&&g.buttons.some(b=>b.pressed)){
         const index=pads.indexOf(null);
@@ -228,8 +250,18 @@ function poll(){
         };
         const key=j=>+held.has(k[j]);
         const buttons=[2,1,3,0];
-        for(let j=0;j<buttons.length;j++)if(!screenCommand && !entering && ((edge&(1<<buttons[j]))||tapped.has(k[j+4])))latch[i]|=1<<j;
-        data.push([key(1)-key(0)||axis(0),key(3)-key(2)||axis(1)]);
+        let padAction=false;
+        for(let j=0;j<buttons.length;j++){
+            if(screenCommand || entering)continue;
+            if(tapped.has(k[j+4]))keyboardLatch[i]|=1<<j;
+            if(edge&(1<<buttons[j])){latch[i]|=1<<j;padAction=true;}
+        }
+        latch[i]|=keyboardLatch[i];
+        const kx=key(1)-key(0),kz=key(3)-key(2),px=axis(0),pz=axis(1);
+        if(kx || kz || keyboardLatch[i])padDriving[i]=false;
+        else if(px || pz || padAction)padDriving[i]=true;
+        data.push({x:kx||px,z:kz||pz,pad});
+
     }
     tapped.clear();return data;
 }
@@ -308,9 +340,16 @@ function frame(now){
         if(!skipMapElapsed)acc+=Math.min(.2,elapsedMs/1000);
         skipMapElapsed=false;
         const past=world;
+        const contacts=[0,0];
         while(acc>=1/60){
-            sim.advance(...data[0],latch[0],...data[1],latch[1]);latch.fill(0);acc-=1/60;
+            const events=sim.advance(data[0].x,data[0].z,latch[0],data[1].x,data[1].z,latch[1]);
+            for(let i=0;i<2;i++)if(padDriving[i] && !keyboardLatch[i]){
+                // Higher contact IDs take priority if rendering spans multiple simulation ticks.
+                contacts[i]=Math.max(contacts[i],(events >>> (8*i)) & 255);
+            }
+            latch.fill(0);keyboardLatch.fill(0);acc-=1/60;
         }
+        for(let i=0;i<2;i++)touch(i,data[i].pad,contacts[i]);
         world=state();
         if(world.low!==past.low)beep(320);
         world.players.forEach((a,i)=>{

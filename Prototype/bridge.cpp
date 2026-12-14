@@ -6,9 +6,16 @@ static float snapshot[256];
 API void reset(int coop,int station){
     game=Round{};game.coop=coop;game.station=station;game.patrol();
 }
-API void advance(float x0,float z0,int keys0,float x1,float z1,int keys1){
+API int advance(float x0,float z0,int keys0,float x1,float z1,int keys1){
     const Pad input[2]={{x0,z0,keys0},{x1,z1,keys1}};
     game.step(input);
+    return int(game.contacts[0]) | (int(game.contacts[1]) << 8);
+}
+API const float* contactPulse(int contact){
+    static float values[3];
+    const auto pulse=worldContactPulse(WorldContact(contact));
+    values[0]=pulse.low;values[1]=pulse.high;values[2]=float(pulse.milliseconds);
+    return values;
 }
 API const Box* layout(){return Map;}
 API int countBoxes(){return Boxes;}
