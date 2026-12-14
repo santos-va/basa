@@ -50,3 +50,7 @@
 For the controller mapping, the balance mission, retries and the four hand-action stations, open [Night courtyard playtest](STREET.md). The Blender set includes the monitor wall, mix desk, microphone, sculpted cast and street art. See the [art module](../Art/NightStudio/README.md) and [live cable motion](../Source/Basa/SprootSecondaryMotion.md).
 
 The [street door playtest](DOOR.md) starts at the shutter on the right of the courtyard spawn. Follow the keyhole, lock and doorway checks there to exercise both the shared camera and the tactical map.
+
+## Правило BASA — присутність через дотик
+
+Кожен інтерактивний предмет має передавати через геймпад, що саме сталося у світі. Для нової взаємодії визначаємо, як відчуваються контакт, робота з предметом і результат. Для завдань на точність додаємо відчутну межу правильного руху чи тиску. На порожньому натисканні геймпад мовчить. Сигнал отримує той гравець, якого стосується подія. На фізичному тесті перевіряємо, чи гравець розрізняє ці моменти й чи збігаються вони з реакцією предмета на екрані.

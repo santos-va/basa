@@ -14,10 +14,19 @@ const {pathToFileURL}=require('node:url');
             let cb,now=0;
             window.requestAnimationFrame=f=>cb=f;
             let devices=[];
+            window.pulses=[];
+            window.rejectedSlot=null;
+            const actuators=[0,1].map(slot=>({
+                playEffect(type,params){
+                    window.pulses.push({slot,type,...params});
+                    return slot===window.rejectedSlot ? Promise.reject(new Error('Actuator unavailable')) : Promise.resolve('complete');
+                },
+                reset(){return Promise.resolve('complete');}
+            }));
             Object.defineProperty(navigator,'getGamepads',{value:()=>devices});
             window.tick=(first,second,ms)=>{
                 devices=[first,second].flatMap((data,i)=>data==null?[]:[{
-                    index:i?5:1,connected:true,mapping:'standard',
+                    index:i?5:1,connected:true,mapping:'standard',vibrationActuator:actuators[i],
                     axes:data.slice(1),buttons:Array.from({length:16},(_,j)=>({pressed:j===data[0]}))
                 }]);
                 cb(now+=ms);
@@ -40,6 +49,7 @@ const {pathToFileURL}=require('node:url');
         });
         await page.goto(pathToFileURL('Basa.html').href);
         const tick=(a=[],b=[],ms=34)=>page.evaluate(args=>window.tick(...args),[a,b,ms]);
+        const pulses=()=>page.evaluate(()=>window.pulses.splice(0));
         const snap=async name=>{if(process.env.CAPTURE)await page.screenshot({path:process.env.CAPTURE+'/'+name+'.png'});};
         const visiblePair=m=>{
             assert(m.playing,'Expected a running round');
@@ -80,15 +90,31 @@ const {pathToFileURL}=require('node:url');
         assert.deepEqual(m.markers,start.markers,'Closing the map must restore the live view at the same positions');
         m=await tick([1,-1,0,0,0],[-1,1,0,0,0],150);
         visiblePair(m);
+        const smokePulses=await pulses();
+        assert.equal(smokePulses.length,1,'Smoke deployment should give one pulse to its owner');
+        assert.equal(smokePulses[0].slot,0);assert.equal(smokePulses[0].type,'dual-rumble');
+        assert(smokePulses[0].duration>0 && smokePulses[0].strongMagnitude>0);
         assert(m.markers[0].x<start.markers[0].x-1 && m.markers[1].x>start.markers[1].x+1,
             'Opposite sticks must move different heroes apart on screen');
         assert(m.controls[0].includes('12')&&!m.controls[1].includes('12'));
         assert(m.prompts.every(t=>t.includes('Сховатися')));
+        await page.evaluate(()=>window.rejectedSlot=1);
         await tick([2],[2]);
+        const lockerPulses=await pulses();
+        assert.deepEqual(lockerPulses.map(p=>p.slot),[0,1],'Both simultaneous locker entries should reach their own pad');
+        assert.notEqual(lockerPulses[0].duration,smokePulses[0].duration);
         m=await tick();assert(m.prompts.every(t=>t.includes('Вийти зі схованки')));
         visiblePair(m);
         await snap('lockers');
+        // A connected gamepad stays quiet if its player exits via the keyboard.
+        await page.keyboard.press('f');await tick([],[]);await tick();
+        assert.deepEqual(await pulses(),[]);
+        await page.keyboard.press('f');await tick([],[]);await tick();
+        assert.deepEqual(await pulses(),[]);
         await tick([2],[2]);await tick();
+        const exits=await pulses();
+        assert.deepEqual(exits.map(p=>p.slot),[0,1]);
+        assert.notEqual(exits[0].duration,lockerPulses[0].duration);
         m=await tick(null,[]);assert(!m.playing&&m.title==='Пауза');
         assert((await tick(null,[8])).mapOpen,'The map opens from pause');
         await page.keyboard.press('Escape');
@@ -125,6 +151,6 @@ const {pathToFileURL}=require('node:url');
         await page.keyboard.press('Enter');
         visiblePair(await tick(null,null));
         assert.deepEqual(errors,[]);
-        console.log('PASS: shared yard duel with pads 1 + 5, movement, both lockers, smoke, reconnect, pause, home, tactical map freeze/return; orbit co-op with WASD + arrows');
+        console.log('PASS: shared yard duel with pads 1 + 5, movement, both lockers, smoke, per-slot vibration and keyboard suppression, rejected actuator, reconnect, pause, home, tactical map freeze/return; orbit co-op with WASD + arrows');
     }finally{await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});

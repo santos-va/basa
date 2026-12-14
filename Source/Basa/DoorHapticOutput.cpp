@@ -54,6 +54,11 @@ void FDoorHapticOutput::Update(int32 ControllerSlot, float GreenStart, float Gre
         Controller = Player;
         DeviceId = Id;
     }
+    if (GreenStart < 0.f)
+    {
+        ReleaseResistance();
+        return;
+    }
     if (!Pad || bEffectUnavailable || SDL_GetRealGamepadType(Pad) != SDL_GAMEPAD_TYPE_PS5)
         return;
 
@@ -64,7 +69,7 @@ void FDoorHapticOutput::Update(int32 ControllerSlot, float GreenStart, float Gre
     if (SetTriggerZones(Pad, First, Last))
     {
         if (!bResistance)
-            UE_LOG(LogTemp, Display, TEXT("BASA door: adaptive trigger output accepted on SDL pad %u"), Id);
+            UE_LOG(LogTemp, Display, TEXT("BASA touch: adaptive trigger output accepted on SDL pad %u"), Id);
         bResistance = true;
         FirstZone = First;
         LastZone = Last;
@@ -72,7 +77,7 @@ void FDoorHapticOutput::Update(int32 ControllerSlot, float GreenStart, float Gre
     else
     {
         bEffectUnavailable = true;
-        UE_LOG(LogTemp, Warning, TEXT("BASA door: adaptive trigger output unavailable on SDL pad %u (%s); using rumble cues"),
+        UE_LOG(LogTemp, Warning, TEXT("BASA touch: adaptive trigger output unavailable on SDL pad %u (%s); using rumble cues"),
             Id, UTF8_TO_TCHAR(SDL_GetError()));
     }
 #endif
@@ -95,17 +100,24 @@ void FDoorHapticOutput::Pulse(float Low, float High, int32 Milliseconds)
         EDynamicForceFeedbackAction::Start, HighHandle);
 }
 
-void FDoorHapticOutput::Reset()
+void FDoorHapticOutput::ReleaseResistance()
 {
+    if (!bResistance) return;
 #if PLATFORM_LINUX
     if (SDL_Gamepad* Pad = DeviceId ? SDL_GetGamepadFromID(DeviceId) : nullptr)
     {
-        if (bResistance && !SetTriggerZones(Pad, INDEX_NONE, INDEX_NONE))
-            UE_LOG(LogTemp, Warning, TEXT("BASA door: adaptive trigger reset failed (%s)"), UTF8_TO_TCHAR(SDL_GetError()));
+        if (!SetTriggerZones(Pad, INDEX_NONE, INDEX_NONE))
+            UE_LOG(LogTemp, Warning, TEXT("BASA touch: adaptive trigger reset failed (%s)"), UTF8_TO_TCHAR(SDL_GetError()));
     }
 #endif
-    DeviceId = 0;
     FirstZone = LastZone = INDEX_NONE;
+    bResistance = false;
+}
+
+void FDoorHapticOutput::Reset()
+{
+    ReleaseResistance();
+    DeviceId = 0;
     if (auto* Player = Controller.Get())
     {
         if (LowHandle)

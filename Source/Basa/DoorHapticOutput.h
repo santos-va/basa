@@ -4,11 +4,12 @@
 
 class APlayerController;
 
-// Game-thread output for the controller currently working the door lock.
+// Game-thread output for the local controller interacting with the world.
 class FDoorHapticOutput
 {
 public:
     void Update(int32 ControllerSlot, float GreenStart, float GreenEnd, APlayerController* Player);
+    void ReleaseResistance();
     void Pulse(float Low, float High, int32 Milliseconds);
     void Reset();
 

@@ -7,6 +7,22 @@ struct DoorPulse {
     int milliseconds=0;
 };
 
+struct HapticZone {
+    bool inside=false;
+    int opposingSamples=0;
+    int update(bool sample) {
+        if(sample==inside) {
+            opposingSamples=0;
+            return 0;
+        }
+        // Ignore momentary sensor jitter on a green-band boundary.
+        if(++opposingSamples<3) return 0;
+        opposingSamples=0;
+        inside=sample;
+        return inside ? 1 : -1;
+    }
+};
+
 // One state per physical lock owner. Sample at the 60 Hz simulation rate.
 struct DoorHapticCues {
     void reset() { *this=DoorHapticCues{}; }
@@ -38,22 +54,7 @@ struct DoorHapticCues {
         return {};
     }
 private:
-    struct Zone {
-        bool inside=false;
-        int opposingSamples=0;
-        int update(bool sample) {
-            if(sample==inside) {
-                opposingSamples=0;
-                return 0;
-            }
-            // Ignore momentary sensor jitter on a green-band boundary.
-            if(++opposingSamples<3) return 0;
-            opposingSamples=0;
-            inside=sample;
-            return inside ? 1 : -1;
-        }
-    };
-    Zone leftZone, rightZone, aimZone;
+    HapticZone leftZone, rightZone, aimZone;
     int owner=-1, stage=-1;
 };
 }

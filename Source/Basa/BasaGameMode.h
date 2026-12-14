@@ -4,7 +4,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/PlayerController.h"
-#include "DoorHapticCues.h"
+#include "StreetHapticCues.h"
 #include "DoorHapticOutput.h"
 #include "SprootSecondaryMotion.h"
 #include "BasaGameMode.generated.h"
@@ -58,10 +58,12 @@ private:
     basa::Round Game;
     basa::StreetPlay Street;
     basa::DoorInteraction Door;
-    basa::DoorHapticCues LockCues;
-    FDoorHapticOutput LockOutput;
-    int32 PhysicalLockOwner = INDEX_NONE;
-    void StopLockFeedback();
+    basa::DoorHapticCues LockCues[basa::Players];
+    basa::StreetHapticCues StreetCues[basa::Players];
+    FDoorHapticOutput TouchOutput[basa::Players];
+    bool UsingGamepad[basa::Players]{};
+    void StopTouchFeedback();
+    void UpdateTouchFeedback(int32 Slot, const basa::Grip& Physical);
     FSprootSecondaryMotion SprootAppearance;
     bool HasWalked[2]={};
     bool GripHeld[2]{}, GripPending[2]{};

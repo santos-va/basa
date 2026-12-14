@@ -10,6 +10,7 @@ struct DoorInteraction : DoorGeometry {
     float pressureLeft=0, pressureRight=0;
     bool releasePeek[Players]{};
     bool useHeld[Players]{};
+    WorldContact contacts[Players]{};
 
     static bool inside(const Person& p) {
         return p.x>LeftX && p.x<RightX && p.z>BackZ && p.z<FrontZ;
@@ -53,6 +54,7 @@ struct DoorInteraction : DoorGeometry {
         else { ++stage;selectTarget(); }
     }
     void step(Round& world, Pad (&pads)[Players], Grip (&grips)[Players], const StreetPlay& street) {
+        for(auto& contact:contacts) contact=WorldContact::None;
         world.hasStreetDoor=!world.station;
         if(world.station || world.result) { endPeek();return; }
         auto eligible=[&](int i){return canReach(world.p[i]) && street.tasks[i].action==StreetAction::None;};
@@ -67,7 +69,10 @@ struct DoorInteraction : DoorGeometry {
             if(grips[i].leftPressure<=.18f) releasePeek[i]=false;
             if(!eligible(i)) continue;
             pads[i].keys &= ~Use;
-            if(stillPeeking && lastPeeker!=i) continue;
+            if(stillPeeking && lastPeeker!=i) {
+                if(fresh || grips[i].engage) recordContact(contacts[i],WorldContact::Blocked);
+                continue;
+            }
             if(grips[i].engage && locked && (owner==i || owner<0)) {
                 if(owner==i) cancelLock();
                 else { owner=i;stage=0;progress=0;selectTarget(); }
@@ -76,10 +81,19 @@ struct DoorInteraction : DoorGeometry {
                 pads[i]={};
                 continue;
             }
-            if(owner==i) { pads[i]={};tune(grips[i]);releasePeek[i]=true;continue; }
-            if(fresh && !locked && !toggled && (!open ||
-               (!blocksClosing(world.p[0]) && !blocksClosing(world.p[1])))) {
-                open=!open;toggled=true;
+            if(owner==i) {
+                pads[i]={};tune(grips[i]);releasePeek[i]=true;
+                if(!locked) recordContact(contacts[i],WorldContact::Unlocked);
+                continue;
+            }
+            if(grips[i].engage && owner>=0) recordContact(contacts[i],WorldContact::Blocked);
+            if(fresh && !toggled) {
+                if(locked || (open && (blocksClosing(world.p[0]) || blocksClosing(world.p[1]))))
+                    recordContact(contacts[i],WorldContact::Blocked);
+                else {
+                    open=!open;toggled=true;
+                    recordContact(contacts[i],open?WorldContact::DoorOpened:WorldContact::DoorClosed);
+                }
             }
         }
         world.streetDoorOpen=open;
@@ -91,6 +105,10 @@ struct DoorInteraction : DoorGeometry {
                     lookY=clamp(grips[i].orientationY,-1,1);pads[i]={};break;
                 }
             }
+        }
+        if(lastPeeker!=peeker) {
+            if(lastPeeker>=0) recordContact(contacts[lastPeeker],WorldContact::PeekEnd);
+            if(peeker>=0) recordContact(contacts[peeker],WorldContact::PeekStart);
         }
     }
 };
