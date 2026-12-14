@@ -4,10 +4,12 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/HUD.h"
 #include "GameFramework/PlayerController.h"
-#include "Round.h"
+#include "StreetInteraction.h"
+#include "SprootSecondaryMotion.h"
 #include "BasaGameMode.generated.h"
 
 class ACameraActor;
+class UAudioComponent;
 class AStaticMeshActor;
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
@@ -27,6 +29,7 @@ class BASA_API ABasaHUD : public AHUD
     GENERATED_BODY()
 public:
     virtual void DrawHUD() override;
+    void DrawStreetHUD(const class ABasaGameMode& Mode, float Scale);
 };
 
 UCLASS()
@@ -41,11 +44,20 @@ public:
     // Simulation metres (right, down the plan, height) to Unreal centimetres.
     static FVector WorldPosition(float X, float Z, float Height) { return FVector(-Z * 100, X * 100, Height * 100); }
     const basa::Round& State() const { return Game; }
+    const basa::StreetPlay& StreetState() const { return Street; }
     bool IsLobby() const { return Lobby; }
     bool IsSuspended() const { return Suspended; }
     bool IsMapOpen() const { return MapOpen; }
 private:
     basa::Round Game;
+    basa::StreetPlay Street;
+    FSprootSecondaryMotion SprootAppearance;
+    bool HasWalked[2]={};
+    bool GripHeld[2]{}, GripPending[2]{};
+    float KeyPressure[2]{}, KeyOrientation[2]{};
+    TWeakObjectPtr<AStaticMeshActor> SlipObject;
+    TWeakObjectPtr<AStaticMeshActor> StationPieces[4];
+    void UpdateStreetProp();
     bool Lobby=true, Suspended=false, ShowPlan=false;
     bool MapOpen=false, PhysicsBeforeMap=false;
     float Accumulator=0, PlanTimer=0;
@@ -66,7 +78,20 @@ private:
     void BuildRoom();
     void SyncScene();
     void FrameArena();
+    void FramePlayers();
     void ReadPlan();
+    void SyncFloorAudio();
+    void StopFloorAudio();
+    void BuildSoundDeck();
+    TWeakObjectPtr<AStaticMeshActor> SoundTable;
+    void DressStreetPiece(AStaticMeshActor* Piece, basa::StreetAction Action);
+    UPROPERTY() TObjectPtr<UAudioComponent> FloorAudio;
+    TArray<uint8> FloorPcm;
+    bool FloorPcmChecked = false;
+    int32 FloorAudioSlot = INDEX_NONE;
+    int32 LastFloorAudioTick = -1;
+    double FloorAudioStartTime = 0;
+    int32 FloorAudioStartTick = 0;
     AStaticMeshActor* Object(FName Shape,FName Finish,FVector At,FVector Size);
     UMaterialInterface* FinishFor(FName Finish);
 };

@@ -46,3 +46,16 @@ An early Unreal run fell back to the default material on instanced scenery. The 
 ## Склад публічної копії
 
 У Git зберігаються скрипти, вихідний код, браузерний файл, оригінальний комплект Blender, аудіокаталог та журнал. Three.js r180 включено в Basa.html з текстом MIT. Музичні матеріали описані в [каталозі](../audio/README.md). Пакети сторонніх моделей з [аудиту](AUDIT.md) не імпортовані. Дистрибутиви UE, сторонні ліцензійні файли, кеші, особисті позначки, резервні копії Blender й тимчасові збірки залишаються поза Git.
+
+## Recording studio and street mission · 2026-12-14
+
+- Unreal 5.8 imported seven original meshes covering Migill, Sproot, the sound booth, a record-store façade and three adult pedestrian designs. A comparison in the packaged Vulkan game drove the final starting orientation, copper hair colour and closer shared camera. Open the in-game camera and tactical view separately.
+- A keyboard-driven Linux package run completed the boardwalk crossing and drawer interaction. The fixed-step fixture also checked a miss, contention and the four hand tools. Its peak bass response was 0.929. Existing co-op and duel route tests passed on both maps.
+- The USB DualSense advertises both thumb clicks and analog axes spanning 0–255. Physical stick/trigger feel and two real pads together have not been playtested in this change.
+- The score played from the staged PCM through the SDL mixer. Opening the tactical map silenced the mixed output and closing it resumed at a later sample. This capture used an isolated output backend. It does not measure speaker latency.
+- The character test passed a translation and 35-degree turn with attached cable roots, tip lag and settling. The simulated collision envelope covers the helmet. See [physics checks](../Source/Basa/SprootSecondaryMotion.md).
+- Blender authoring is independent of the UE viewport. The Blender preview uses procedural materials; the live game uses the documented real-time finish presets. NPC silhouettes and patrol paths are available for this playtest. Motion-captured walk or dance cycles remain future work.
+
+[Controls and mission](STREET.md) · [Studio art pipeline](STUDIO-PIPELINE.md)
+
+[Packaged game camera at the start](street-cast.webp) · [Playable recording booth](rap-booth.webp)

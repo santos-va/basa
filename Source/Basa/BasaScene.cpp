@@ -1,4 +1,6 @@
 #include "BasaGameMode.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Engine/DirectionalLight.h"
@@ -65,7 +67,9 @@ AStaticMeshActor* ABasaGameMode::Object(FName Shape,FName Finish,FVector At,FVec
     C->SetMobility(EComponentMobility::Movable);
     C->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     C->SetStaticMesh(Mesh);
-    C->SetMaterial(0,FinishFor(Shapes.Contains(Shape) ? FName("Kit") : Finish));
+    // The NightStudio mesh slots preserve separately shaded fabric, painted metal and displays.
+    if (!Mesh->GetPathName().StartsWith(TEXT("/Game/Basa/Studio/")))
+        C->SetMaterial(0,FinishFor(Shapes.Contains(Shape) ? FName("Kit") : Finish));
     C->SetWorldScale3D(Size/Mesh->GetBoundingBox().GetSize());
     return A;
 }
@@ -74,6 +78,7 @@ void ABasaGameMode::BuildRoom()
 {
     for(auto& A:Built) if(A.IsValid()) A->Destroy();
     Built.Reset();
+    for (bool& Moved : HasWalked) Moved=false;
     Accumulator=0;
     Pending[0]=Pending[1]=0;
     Game.patrol();
@@ -83,12 +88,19 @@ void ABasaGameMode::BuildRoom()
         const FString Path=FString::Printf(TEXT("/Game/Basa/SM_%s.SM_%s"),*Key.ToString(),*Key.ToString());
         if(auto* Mesh=LoadObject<UStaticMesh>(nullptr,*Path,nullptr,LOAD_NoWarn)) Shapes.Add(Key,Mesh);
     }
+    for (const TCHAR* Name : {TEXT("LookMigill"), TEXT("LookSproot"), TEXT("StudioRoom"), TEXT("StreetFacade"),
+                              TEXT("StreetGuestA"), TEXT("StreetGuestB"), TEXT("StreetGuestC")})
+    {
+        if (Shapes.Contains(Name)) continue;
+        const FString Path = FString::Printf(TEXT("/Game/Basa/Studio/SM_%s.SM_%s"), Name, Name);
+        if (auto* Mesh=LoadObject<UStaticMesh>(nullptr,*Path,nullptr,LOAD_NoWarn)) Shapes.Add(Name,Mesh);
+    }
     auto* Sun=GetWorld()->SpawnActor<ADirectionalLight>();
     Built.Add(Sun);
     Sun->GetLightComponent()->SetMobility(EComponentMobility::Movable);
-    Sun->SetActorRotation(FRotator(-56,32,0));
-    Sun->GetLightComponent()->SetIntensity(3.2f);
-    Sun->GetLightComponent()->SetLightColor(FLinearColor(.56f,.71f,1));
+    Sun->SetActorRotation(FRotator(-43,28,0));
+    Sun->GetLightComponent()->SetIntensity(Game.station ? 3.2f : 1.65f);
+    Sun->GetLightComponent()->SetLightColor(Game.station ? FLinearColor(.56f,.71f,1) : FLinearColor(1.f,.72f,.55f));
     for(float Z:{-12.f,0.f,12.f})
     {
         auto* Lamp=GetWorld()->SpawnActor<APointLight>(WorldPosition(0,Z,5),FRotator::ZeroRotator);
@@ -97,6 +109,19 @@ void ABasaGameMode::BuildRoom()
         L->SetMobility(EComponentMobility::Movable);
         L->SetCastShadows(false);L->SetAttenuationRadius(1950);
         L->SetIntensity(4800);L->SetLightColor(Game.station?Tint("Ice"):Tint("Amber"));
+    }
+
+    if (!Game.station)
+    {
+        for (const int I : {-1,1})
+        {
+            auto* Light=GetWorld()->SpawnActor<APointLight>(WorldPosition(I*3.4f,15.2f,3.8f),FRotator::ZeroRotator);
+            Built.Add(Light);
+            auto* L=CastChecked<UPointLightComponent>(Light->GetLightComponent());
+            L->SetMobility(EComponentMobility::Movable);L->SetCastShadows(false);
+            L->SetAttenuationRadius(790);L->SetIntensity(4200);
+            L->SetLightColor(I<0?FLinearColor(.94f,.31f,.077f):FLinearColor(.46f,.11f,.86f));
+        }
     }
 
     auto* Floor=Object("Box","Deck",WorldPosition(0,0,-.1f),{3600,3200,20});
@@ -121,6 +146,7 @@ void ABasaGameMode::BuildRoom()
         if(!Group) Group=MakeBatch(Id);
         Group->AddInstance(FTransform(FQuat::Identity,Center,Size/100.),true);
     };
+    auto* Fixture=Game.station ? nullptr : LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Basa/Studio/M_StudioFixture.M_StudioFixture"),nullptr,LOAD_NoWarn);
     for(auto& B:basa::Map)
     {
         const bool Hide=B.type==basa::Locker;
@@ -130,6 +156,7 @@ void ABasaGameMode::BuildRoom()
         const float Height = B.type == basa::Arch ? 1.2f :
             (B.type == basa::Wall && B.z > 0) ? .55f : B.h;
         auto* A=Object(Shape,Finish,WorldPosition(B.x,B.z,Height/2),{B.d*100,B.w*100,Height*100});
+        if (Fixture && (Hide || B.type==basa::Cargo)) A->GetStaticMeshComponent()->SetMaterial(0,Fixture);
         if(Shape=="Box") A->GetStaticMeshComponent()->SetCollisionProfileName(TEXT("BlockAllDynamic"));
         Trim(Hide?"Ice":Game.station?"Amber":"Lime",WorldPosition(B.x,B.z,Height-.18f),{B.d*100+5,B.w*100+5,7});
     }
@@ -147,6 +174,41 @@ void ABasaGameMode::BuildRoom()
     }
     if(!Game.station)
     {
+        // The sound desk and equipment stand on the start street. It remains possible
+        // to walk past either side and visit the two rows of hands-on stations.
+        auto Prop = [&](FName Finish,float X,float Z,float H,FVector Size) {
+            return Object("Box",Finish,WorldPosition(X,Z,H),Size);
+        };
+        BuildSoundDeck();
+        auto DrawBench = [&](float X,float Z) {
+            Prop("Sand",X,Z,.45,{48,70,90});
+            Prop("Steel",X,Z,.95,{63,92,10});
+            Prop("Steel",X,Z+.247f,.46,{4,37,5});
+        };
+        DrawBench(-5,12); DrawBench(5,12);
+        DrawBench(-5,7.3); DrawBench(5,7.3);
+        auto PlaceOriginal = [&](FName Name,float X,float Z,float FloorHeight,float Yaw,float Scale) {
+            const auto* Found=Shapes.Find(Name);
+            if (!Found) return;
+            const FVector Size=(*Found)->GetBoundingBox().GetSize()*Scale;
+            const FVector Location=WorldPosition(X,Z,FloorHeight)+FVector(0,0,Size.Z*.5);
+            auto* A=Object(Name,NAME_None,Location,Size);
+            A->SetActorRotation(FRotator(0,Yaw,0));
+        };
+        PlaceOriginal("StudioRoom",-9.8,13.1,-.38,180,1.f);
+        // Keep tall façades on the far/east/west sides so the foreground never masks players.
+        for(int I=-1;I<=1;I++)
+            PlaceOriginal("StreetFacade",I*8.15,-21.5,0,180,1.f);
+        for (int S : {-1,1})
+            for (float Z : {-13.f,-4.8f,3.4f,11.6f})
+                PlaceOriginal("StreetFacade",18.4f*S,Z,0,-90*S,1.f);
+        for(int I=0;I<13;I++)
+            Trim("Steel",WorldPosition(-15.f+I*2.5f,-20.4f,.02),{9,118,3});
+        for(int S : {-1,1})
+        {
+            PlaceOriginal(S<0?"StreetGuestB":"StreetGuestC",S*4.25f,14.4f,0,S*70.f,1.f);
+            PlaceOriginal(S<0?"StreetGuestA":"StreetGuestB",S*4.95f,14.65f,0,-S*100.f,1.f);
+        }
         for(int Z=-15;Z<=6;Z+=5)
             for(int X=-14;X<=14;X+=2)
                 Trim("Amber",WorldPosition(X,Z,4.7f+.006f*X*X),{16,16,24});
@@ -167,12 +229,34 @@ void ABasaGameMode::BuildRoom()
     }
     for(int I=0;I<2;I++)
     {
-        Bodies[I]=Object(I?"Sproot":"Migill",I?"Amber":"Ice",FVector::ZeroVector,I?FVector(65,76,166):FVector(52,70,182));
+        const FName Look=I?TEXT("LookSproot"):TEXT("LookMigill");
+        const auto* Found=Shapes.Find(Look);
+        if (Found)
+        {
+            const FVector Bounds=(*Found)->GetBoundingBox().GetSize();
+            const double Scale=I?166./269.72:182./Bounds.Z;
+            Bodies[I]=Object(Look,NAME_None,FVector::ZeroVector,Bounds*Scale);
+        }
+        else Bodies[I]=Object(I?"Sproot":"Migill",I?"Amber":"Ice",FVector::ZeroVector,I?FVector(65,76,166):FVector(52,70,182));
         Clouds[I]=Object("Ball","Fog",FVector::ZeroVector,{640,640,640});
+    }
+    if (Shapes.Contains(TEXT("LookSproot")))
+    {
+        auto* Cylinder=LoadObject<UStaticMesh>(nullptr,TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+        constexpr double Centimetres=166./2.6972;
+        auto* Silver=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Basa/Studio/M_StudioSilverLead.M_StudioSilverLead"),nullptr,LOAD_NoWarn);
+        SprootAppearance.Initialize(*Bodies[1].Get(),Cylinder,Silver?Silver:FinishFor("Steel"),FinishFor("Ice"),
+            FVector(-.13,0,1.12-1.3686)*Centimetres,.88*Centimetres,-1.);
     }
     for (int32 I = 0; I < basa::Patrols; ++I)
     {
-        Bots[I] = Object("Drone", "Red", FVector::ZeroVector, {72, 128, 56});
+        const FName Guest=I%3==0?TEXT("StreetGuestA"):I%3==1?TEXT("StreetGuestB"):TEXT("StreetGuestC");
+        if (!Game.station && Shapes.Contains(Guest))
+        {
+            const FVector Size=Shapes[Guest]->GetBoundingBox().GetSize();
+            Bots[I]=Object(Guest,NAME_None,FVector::ZeroVector,Size);
+        }
+        else Bots[I] = Object("Drone", "Red", FVector::ZeroVector, {72, 128, 56});
         auto* Ring = MakeBatch("Red");
         PatrolRings[I] = Ring;
         constexpr int32 Segments = 36;
@@ -195,7 +279,8 @@ void ABasaGameMode::SyncScene()
     for(int I=0;I<2;I++)
     {
         const auto& P=Game.p[I];
-        const float Yaw=FMath::RadiansToDegrees(FMath::Atan2(P.facingX, -P.facingZ));
+        HasWalked[I] |= FMath::Abs(P.x - (I?1.25f:-1.25f))>.001f || FMath::Abs(P.z-16.f)>.001f;
+        const float Yaw=!HasWalked[I] ? 165.f : FMath::RadiansToDegrees(FMath::Atan2(P.facingX, -P.facingZ));
         Bodies[I]->SetActorLocationAndRotation(WorldPosition(P.x,P.z,P.y+(I?.83f:.91f)),FRotator(0,Yaw,0));
         Bodies[I]->SetActorHiddenInGame(P.done||P.locker>=0);
         auto& F=Game.fog[I];
@@ -205,9 +290,37 @@ void ABasaGameMode::SyncScene()
     for(int I=0;I<basa::Patrols;I++)
     {
         auto& D=Game.bots[I];
-        Bots[I]->SetActorLocation(WorldPosition(D.x,D.z,D.disabled>0?.34f:1.55f));
+        const bool Guest=!Game.station && Bots[I]->GetStaticMeshComponent()->GetStaticMesh()->GetPathName().Contains(TEXT("StreetGuest"));
+        const double Height=Guest ? Bots[I]->GetStaticMeshComponent()->Bounds.BoxExtent.Z / 100. : (D.disabled>0?.34:1.55);
+        const FVector NewLocation=WorldPosition(D.x,D.z,Height);
+        const FVector Travel=NewLocation-Bots[I]->GetActorLocation();
+        if (Guest && Travel.SizeSquared2D()>0.01) Bots[I]->SetActorRotation(FRotator(0,Travel.Rotation().Yaw,0));
+        Bots[I]->SetActorLocation(NewLocation);
         PatrolRings[I]->SetWorldLocation(WorldPosition(D.x, D.z, .045f));
         PatrolRings[I]->SetVisibility(D.disabled <= 0);
     }
     for(int I=0;I<basa::Caches;I++) Items[I]->SetActorHiddenInGame(Game.owner[I]!=0);
+    const auto& PartnerTask=Street.tasks[1];
+    const bool Alarm=Game.p[1].alert>.1f || Game.p[1].stunned>0;
+    const bool Pleased=PartnerTask.messageTime>0 && PartnerTask.outcome==basa::Outcome::Success;
+    SprootAppearance.Update(Lobby||Suspended||MapOpen?0.f:GetWorld()->GetDeltaSeconds(),Alarm?1:Pleased?2:0);
+    FramePlayers();
+}
+
+void ABasaGameMode::FramePlayers()
+{
+    if (Bodies[0].IsValid() && Bodies[1].IsValid() && PlayView.IsValid() && FramedViewport.X>0 && FramedViewport.Y>0)
+    {
+        // Keep both protagonists in the playable camera while allowing a close shot when together.
+        const FVector A=Bodies[0]->GetActorLocation(), B=Bodies[1]->GetActorLocation();
+        const FRotator Shot(-33,-9,0);
+        const FVector AxisUp=Shot.RotateVector(FVector::UpVector);
+        const FVector Span=A-B;
+        const double Aspect=double(FramedViewport.X)/FramedViewport.Y;
+        const double Width=FMath::Max3(890.,FMath::Abs(FVector::DotProduct(Span,Shot.RotateVector(FVector::RightVector)))+460.,
+            (FMath::Abs(FVector::DotProduct(Span,AxisUp))+420.)*Aspect);
+        const FVector Focus=(A+B)*.5+FVector(80,0,6);
+        PlayView->SetActorLocationAndRotation(Focus-Shot.Vector()*5200,Shot);
+        PlayView->GetCameraComponent()->SetOrthoWidth(Width);
+    }
 }

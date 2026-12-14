@@ -14,6 +14,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
 
 namespace
 {
@@ -83,6 +84,7 @@ void ABasaGameMode::BeginPlay()
 void ABasaGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     if (MapOpen) GetWorld()->bShouldSimulatePhysics = PhysicsBeforeMap;
+    StopFloorAudio();
     Super::EndPlay(EndPlayReason);
 }
 
@@ -108,17 +110,15 @@ void ABasaGameMode::FrameArena()
     const double UnitsPerPixel = FMath::Max((Size.Y + 200) / Viewport.X,
         (Size.X * Up.X + Size.Z * Up.Z + 200) / FreeHeight);
     const FVector Center = Bounds.GetCenter() + Up * ((HeaderHeight - FooterHeight) * Scale * UnitsPerPixel / 2);
-    // The provisional play shot uses this framing too. The tactical camera stays fixed when play art changes.
-    for (ACameraActor* View : {MapView.Get(), PlayView.Get()})
-    {
-        View->SetActorLocationAndRotation(Center - Rotation.Vector() * 6000, Rotation);
-        View->GetCameraComponent()->SetOrthoWidth(UnitsPerPixel * Viewport.X);
-    }
+    MapView->SetActorLocationAndRotation(Center - Rotation.Vector()*6000, Rotation);
+    MapView->GetCameraComponent()->SetOrthoWidth(UnitsPerPixel*Viewport.X);
+    FramePlayers();
 }
 
 void ABasaGameMode::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
+    ON_SCOPE_EXIT { SyncFloorAudio(); };
     if(!Pads[0].IsValid()||!Pads[1].IsValid()) return;
     FrameArena();
     auto* Keyboard=Pads[0].Get();
@@ -128,6 +128,7 @@ void ABasaGameMode::Tick(float DeltaSeconds)
     };
     basa::Pad Input[2]{};
     int32 Pressed[2]{};
+    basa::Grip Grips[2]{};
     for(int I=0;I<2;I++)
     {
         auto* PC=Pads[I].Get();
@@ -148,6 +149,36 @@ void ABasaGameMode::Tick(float DeltaSeconds)
             if(PC->IsInputKeyDown(Button)||Keyboard->IsInputKeyDown(Key)) K.keys|=Mask;
             if(PC->WasInputKeyJustPressed(Button)||Keyboard->WasInputKeyJustPressed(Key)) Pressed[I]|=Mask;
         };
+        auto& Grip=Grips[I];
+        Grip.orientationX=PC->GetInputAnalogKeyState(EKeys::Gamepad_RightX);
+        Grip.orientationY=PC->GetInputAnalogKeyState(EKeys::Gamepad_RightY);
+        Grip.leftPressure=PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftTriggerAxis);
+        Grip.rightPressure=PC->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis);
+        const FKey GripKey=I?EKeys::U:EKeys::E;
+        const bool Chord=(PC->IsInputKeyDown(EKeys::Gamepad_LeftThumbstick) &&
+                          PC->IsInputKeyDown(EKeys::Gamepad_RightThumbstick)) || Keyboard->IsInputKeyDown(GripKey);
+        Grip.engage=Chord && !GripHeld[I];
+        GripHeld[I]=Chord;
+        // The keyboard fallback rotates continuously and ramps pressure while held.
+        if(!Lobby && !Suspended && !MapOpen && !Game.result && Street.tasks[I].action!=basa::StreetAction::None)
+        {
+            const bool Squeeze=Keyboard->IsInputKeyDown(I?EKeys::O:EKeys::Q);
+            KeyPressure[I]=FMath::Clamp(KeyPressure[I]+DeltaSeconds*(Squeeze?.65f:-.65f),0.f,1.f);
+            if(KeyPressure[I]>.001f)
+            {
+                Grip.leftPressure=FMath::Max(Grip.leftPressure,KeyPressure[I]);
+                Grip.rightPressure=FMath::Max(Grip.rightPressure,KeyPressure[I]);
+            }
+            const float Rotate=Digital(I?EKeys::Right:EKeys::D,I?EKeys::Left:EKeys::A);
+            KeyOrientation[I]=FMath::UnwindRadians(KeyOrientation[I]+Rotate*DeltaSeconds*2.7f);
+            if(FMath::Abs(Grip.orientationX)+FMath::Abs(Grip.orientationY)<.18f &&
+               (Rotate!=0 || Squeeze || KeyPressure[I]>.001f))
+            {
+                Grip.orientationX=FMath::Cos(KeyOrientation[I]);
+                Grip.orientationY=FMath::Sin(KeyOrientation[I]);
+            }
+        }
+        else { KeyPressure[I]=0; KeyOrientation[I]=0; }
         Bind(basa::Use,EKeys::Gamepad_FaceButton_Left,I?EKeys::J:EKeys::F);
         Bind(basa::Smoke,EKeys::Gamepad_FaceButton_Right,I?EKeys::K:EKeys::G);
         Bind(basa::Stun,EKeys::Gamepad_FaceButton_Top,I?EKeys::L:EKeys::R);
@@ -161,7 +192,7 @@ void ABasaGameMode::Tick(float DeltaSeconds)
         for (int32 I = 0; I < basa::Players; ++I)
         {
             Pads[I]->SetViewTarget(MapOpen ? MapView.Get() : PlayView.Get());
-            Pending[I] = 0;
+            Pending[I] = 0; GripPending[I]=false;
             HeldOnMapClose[I] = MapOpen ? 0 : Input[I].keys;
         }
         return;
@@ -183,6 +214,7 @@ void ABasaGameMode::Tick(float DeltaSeconds)
         {
             Lobby=true;Suspended=false;Game.result=0;
             const bool Team=Game.coop, Orbit=Game.station;
+            Street=basa::StreetPlay{};
             Game=basa::Round{};Game.coop=Team;Game.station=Orbit;
             BuildRoom();return;
         }
@@ -191,6 +223,7 @@ void ABasaGameMode::Tick(float DeltaSeconds)
             if(Accept)
             {
                 const bool Team=Game.coop, Orbit=Game.station;
+                Street=basa::StreetPlay{};
                 Game=basa::Round{};Game.coop=Team;Game.station=Orbit;
                 Game.p[0].previous=Game.p[1].previous=basa::Jump;
                 BuildRoom();
@@ -212,18 +245,29 @@ void ABasaGameMode::Tick(float DeltaSeconds)
     if(Tap(EKeys::P)||Tap(EKeys::Gamepad_Special_Right)||(Suspended&&Accept))
     {
         Suspended=!Suspended;
+        GripPending[0]=GripPending[1]=false;
         return;
     }
     if(Suspended) return;
-    for (int32 I = 0; I < basa::Players; ++I) Pending[I] |= Pressed[I];
+    for (int32 I = 0; I < basa::Players; ++I) {
+        Pending[I] |= Pressed[I]; GripPending[I]|=Grips[I].engage;
+    }
     Accumulator+=FMath::Min(DeltaSeconds,.2f);
     while(Accumulator>=basa::Dt)
     {
         basa::Pad Step[2]={Input[0],Input[1]};
         for(int I=0;I<2;I++){Step[I].keys|=Pending[I];Pending[I]=0;}
+        for(int I=0;I<2;++I){ Grips[I].engage=GripPending[I]; GripPending[I]=false; }
+        const basa::StreetAction Before[]={Street.tasks[0].action,Street.tasks[1].action};
+        Street.step(Game,Step,Grips);
+        for(int I=0;I<2;++I)
+            if(Before[I]!=Street.tasks[I].action)
+                UE_LOG(LogTemp,Display,TEXT("BASA street player=%d from=%d to=%d outcome=%d tick=%d"),
+                    I+1,int(Before[I]),int(Street.tasks[I].action),int(Street.tasks[I].outcome),Game.tick);
         Game.step(Step);Accumulator-=basa::Dt;
     }
     SyncScene();
+    UpdateStreetProp();
 }
 
 void ABasaHUD::DrawHUD()
@@ -362,6 +406,7 @@ void ABasaHUD::DrawHUD()
         DrawRect(FLinearColor(.19f, .22f, .26f), CardX + Margin, H - 7 * Scale, CardW - 2 * Margin, 3 * Scale);
         DrawRect(FLinearColor(1.f, .15f, .11f), CardX + Margin, H - 7 * Scale, (CardW - 2 * Margin) * P.alert, 3 * Scale);
     }
+    if(!Round.station) DrawStreetHUD(*Mode,Scale);
     if (Map)
     {
         const float Top = H - FooterHeight * Scale;

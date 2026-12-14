@@ -44,3 +44,8 @@ LocalAssets/
 # Offline music player assembled from audio/tracks
 /basa-player.html
 /audio/yard-preview.mp3
+
+# Local look-development review renders from the NightStudio authoring script.
+/Art/NightStudio/Studio.png
+/Art/NightStudio/Characters.png
+/Art/NightStudio/Sprut.png

@@ -44,3 +44,7 @@
 ## Критерії першого показу
 
 Два напрями руху без застрягання, вулиця за воротами відчувається живою, гравець не виходить за межі. Видно щонайменше одну пару співрозмовників і кілька різних готових танців. Біля камери перевірені погляди та реакції, немає синхронного повороту всього натовпу. Для обраної механіки є повторювана перевірка й короткий запис результату. Публікувати лише контент, на який є право розповсюдження.
+
+## Street and studio playtest
+
+For the controller mapping, the balance mission, retries and the four hand-action stations, open [Night courtyard playtest](STREET.md). The Blender set includes the monitor wall, mix desk, microphone, sculpted cast and street art. See the [art module](../Art/NightStudio/README.md) and [live cable motion](../Source/Basa/SprootSecondaryMotion.md).

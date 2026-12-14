@@ -90,3 +90,7 @@ The Linux Game and Editor targets use the UE 5.8 build rules. Entry starts `ABas
   -archivedirectory="$PWD/work/playable" -nop4 -utf8output -unattended
 ./work/playable/Linux/Basa.sh -windowed -ResX=1600 -ResY=900
 ```
+
+The Unreal courtyard now includes a bass-driven balance and catch mission plus four analog object interactions. [Street mission, gamepad and keyboard controls](STREET.md)
+
+The Blender studio, characters, guest meshes and courtyard camera are documented in the [studio integration guide](STUDIO-PIPELINE.md).

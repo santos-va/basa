@@ -104,7 +104,7 @@ surface('Fog',(.24,.28,.34))
 
 # The gate, lane markings and lights share instanced meshes at runtime. Save the
 # usage flag before cooking, including on materials created by earlier imports.
-for key in ('Amber', 'Ice', 'Lime', 'Red', 'Steel'):
+for key in ('Amber', 'Ice', 'Lime', 'Red', 'Steel', 'Sand'):
     material = lib.load_asset(f'{dest}/M_{key}')
     if not material.get_editor_property('used_with_instanced_static_meshes'):
         material.set_editor_property('used_with_instanced_static_meshes', True)

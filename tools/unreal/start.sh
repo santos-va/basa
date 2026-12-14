@@ -46,5 +46,24 @@ if [[ ${1:-} != --basic ]]; then
       -unattended -nullrhi -NoSound -stdout -FullStdOutLogOutput \
       -ini:Engine:[ConsoleVariables]:Interchange.FeatureFlags.Import.FBX=False | tee Saved/Logs/BasaKit.log
     grep -q BASA_KIT_READY Saved/Logs/BasaKit.log
+    if [[ -f Art/NightStudio/build.py ]]; then
+        blender_bin="${BLENDER_BIN:-blender}"
+        manifest=Art/Generated/studio_manifest.json
+        rebuild=false
+        for mesh in LookMigill LookSproot StudioRoom StreetFacade StreetGuestA StreetGuestB StreetGuestC; do
+            [[ -s "Art/Generated/SM_${mesh}.fbx" ]] || rebuild=true
+        done
+        for source in Art/NightStudio/*.py Art/export_studio.py; do
+            [[ "$source" -nt "$manifest" ]] && rebuild=true
+        done
+        if [[ ! -s "$manifest" || "$rebuild" == true ]]; then
+            "$blender_bin" -b --python-exit-code 1 -P Art/NightStudio/build.py -- --assets-only
+            "$blender_bin" -b Art/NightStudio/NightStudio.blend --python-exit-code 1 -P Art/export_studio.py -- "$PWD/Art/Generated"
+        fi
+        "$editor" "$project" -run=pythonscript -script="$PWD/tools/unreal/import_studio.py" \
+          -unattended -nullrhi -NoSound -stdout -FullStdOutLogOutput \
+          -ini:Engine:[ConsoleVariables]:Interchange.FeatureFlags.Import.FBX=False | tee Saved/Logs/BasaStudio.log
+        grep -q STUDIO_KIT_READY Saved/Logs/BasaStudio.log
+    fi
 fi
 exec "$editor" "$project" -game -windowed -ResX=1600 -ResY=900 -log
