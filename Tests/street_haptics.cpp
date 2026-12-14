@@ -8,7 +8,7 @@ int main() {
     const auto person=game.p[0];
     int lastContact=0;
     for (auto action : {StreetAction::Drawer,StreetAction::SmokeBreak,
-                        StreetAction::Grinder,StreetAction::Screen}) {
+                        StreetAction::Screen}) {
         StreetHapticCues cues;
         StreetTask task;
         Grip physical;
@@ -39,7 +39,8 @@ int main() {
     }
 
     // Stable contact isolates travel cues from the independent angle/pressure clicks.
-    for (auto action : {StreetAction::SmokeBreak,StreetAction::Grinder}) {
+    {
+        const auto action=StreetAction::SmokeBreak;
         StreetHapticCues hand;
         StreetTask task;
         Grip physical;
@@ -54,7 +55,7 @@ int main() {
             if(hand.step(task,physical,person).milliseconds) ++clicks;
             assert(!hand.step(task,physical,person).milliseconds);
         }
-        assert(clicks==(action==StreetAction::SmokeBreak?7:1));
+        assert(clicks==7);
     }
 
     StreetHapticCues cues;

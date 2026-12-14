@@ -31,6 +31,12 @@ int main() {
             grips[slot].leftPressure = grips[slot].rightPressure = t.targetPressure;
             grips[slot].orientationX = std::cos(t.targetAngle);
             grips[slot].orientationY = std::sin(t.targetAngle);
+            if(expected==StreetAction::Grinder) {
+                const float arc=.12f*i;
+                grips[slot].leftStickX=grips[slot].orientationX=std::cos(arc);
+                grips[slot].leftStickY=std::sin(arc);
+                grips[slot].orientationY=-grips[slot].leftStickY;
+            }
             tick();
         }
         assert(t.outcome == Outcome::Success && t.lastAction == expected);
@@ -91,11 +97,13 @@ int main() {
     round.p[0].x = -5;round.p[0].z = 7.3f;
     start(0);
     auto& grinder = street.tasks[0];
-    const float initialAngle = grinder.targetAngle;
-    grips[0].leftPressure = grips[0].rightPressure = grinder.targetPressure;
-    grips[0].orientationY = 1;
+    grips[0].leftStickX=grips[0].orientationX=1;
     tick();
-    assert(grinder.targetAngle == initialAngle && std::abs(grinder.progress-Dt*.54f*.75f)<.00001f);
+    const float arc=.12f;
+    grips[0].leftStickX=grips[0].orientationX=std::cos(arc);
+    grips[0].leftStickY=std::sin(arc);grips[0].orientationY=-grips[0].leftStickY;
+    tick();
+    assert(std::abs(grinder.progress-.75f*arc/GrinderMotion::RequiredTravel)<.00001f);
     finish(0,StreetAction::Grinder);assert(migill.herb == 2);
     for (int guard = 0; migill.headacheTicks > 1 && guard < 15*Rate; ++guard) tick();
     assert(migill.headacheTicks == 1 && !pipe.canUse(0));tick();
@@ -104,5 +112,5 @@ int main() {
     // Menu/result simulations must not consume timer ticks or available resources.
     migill.highTicks = Rate;round.result = 3;tick();assert(migill.highTicks == Rate);
     round.result = 0;round.station = true;tick();assert(migill.highTicks == Rate);
-    std::puts("pipe: shared residue, inventory, atomic crafting, two-player exclusion, phases, press gesture and signals passed");
+    std::puts("pipe: shared residue, inventory, atomic crafting, two-player exclusion, phases, counter-rotation and signals passed");
 }

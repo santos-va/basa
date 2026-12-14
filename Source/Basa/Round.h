@@ -26,6 +26,29 @@ constexpr Box Map[]={
 };
 constexpr int Boxes=sizeof(Map)/sizeof(Box);
 struct Point {float x,z;};
+// The hider retraces this path, crossing the arch through the center opening.
+struct YardWalk {
+    inline static constexpr Point Route[]={{.6f,12.4f},{1.4f,7.3f},{2.8f,3.0f},{-4.8f,2.4f},{-5.7f,-1.6f},{-5.7f,-6.f},{-1.6f,-6.f},{1.6f,-10.7f}};
+    static constexpr int LegTicks=5*Rate;
+    static constexpr int Legs=int(sizeof(Route)/sizeof(Route[0]))-1;
+    static Point routePosition(int tick) {
+        const int cycle=tick%(2*Legs*LegTicks);
+        const int forward=cycle<=Legs*LegTicks?cycle:2*Legs*LegTicks-cycle;
+        if(forward==Legs*LegTicks)return Route[Legs];
+        const int leg=forward/LegTicks;
+        const float u=float(forward%LegTicks)/LegTicks;
+        return {Route[leg].x+(Route[leg+1].x-Route[leg].x)*u,
+                Route[leg].z+(Route[leg+1].z-Route[leg].z)*u};
+    }
+    static Point guestPosition(int guest,int tick) {
+        const int phase=(tick+guest*71)%(12*Rate);
+        const float u=float(phase<=6*Rate?phase:12*Rate-phase)/(6*Rate);
+        if(guest==1)return {4.65f+.65f*u,10.8f+1.55f*u};
+        if(guest==2)return {-10.8f+6.f*u,.7f};
+        return {4.f+5.f*u,-10.f};
+    }
+};
+
 constexpr Point Loot[]={{-10,5},{10,5},{0,-4},{-7,-14},{7,-14}};
 constexpr Point Exit={0,-17};
 enum Key {Use=1,Smoke=2,Stun=4,Jump=8};
@@ -60,7 +83,7 @@ inline bool wallBetween(float x,float z,float u,float v,float height=0,float r=0
     return false;
 }
 struct Round {
-    bool coop=true,station=false, hasStreetDoor=false, streetDoorOpen=false;
+    bool coop=true,station=false, hasStreetDoor=false, streetDoorOpen=false, socialYard=false;
     int tick=0,result=0; // 1/2 player, 3 team, 4 draw
     Person p[Players]={{-1.25f,16},{1.25f,16}};
     Drone bots[Patrols]{};
@@ -97,6 +120,10 @@ struct Round {
     void patrol(){
         for(int i=0;i<Patrols;i++){
             auto& d=bots[i];
+            if(socialYard && !station) {
+                const Point position=i==0?YardWalk::routePosition(tick):YardWalk::guestPosition(i,tick);
+                d.x=position.x;d.z=position.z;continue;
+            }
             d.disabled=clamp(d.disabled-Dt,0,10);
             if(d.disabled>0){d.paused++;continue;}
             // Triangular paths confined to open corridors. Pause a disabled patrol in place.
@@ -123,6 +150,7 @@ struct Round {
         auto& a=p[i];auto& b=p[1-i];
         if(!coop && available(1-i) && b.shield<=0 && dist(a.x,a.z,b.x,b.z)+sq(a.y-b.y)<4 &&
            clear(a.x,a.z,b.x,b.z) && alone(b.x,b.z,Patrols,i))return Patrols;
+        if(socialYard && !station)return -1;
         for(int j=0;j<Patrols;j++){
             auto& d=bots[j];
             if(d.disabled<=0 && dist(a.x,a.z,d.x,d.z)+sq(a.y)<4 && clear(a.x,a.z,d.x,d.z)
@@ -220,7 +248,7 @@ struct Round {
         }
         for(auto& a:p){
             bool seen=false;
-            if(!a.done && a.locker<0 && a.shield<=0)for(auto& d:bots){
+            if((!socialYard || station) && !a.done && a.locker<0 && a.shield<=0)for(auto& d:bots){
                 if(d.disabled<=0 && dist(d.x,d.z,a.x,a.z)<sq(PatrolRadius) &&
                    !roomBetween(a.x,a.z,d.x,d.z) && !obscured(a.x,a.z,d.x,d.z) && !wallBetween(a.x,a.z,d.x,d.z,a.y)){
                     seen=true;break;

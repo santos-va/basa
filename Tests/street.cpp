@@ -45,6 +45,12 @@ int main() {
         for(int i=0;i<180 && t.action!=StreetAction::None;i++){
             grips[0].orientationX=std::cos(t.targetAngle);grips[0].orientationY=std::sin(t.targetAngle);
             grips[0].leftPressure=grips[0].rightPressure=t.targetPressure;
+            if(spot.action==StreetAction::Grinder) {
+                const float arc=i*.12f;
+                grips[0].leftStickX=grips[0].orientationX=std::cos(arc);
+                grips[0].leftStickY=std::sin(arc);
+                grips[0].orientationY=-grips[0].leftStickY;
+            }
             street.step(game,pads,grips);
         }
         assert(t.outcome==Outcome::Success && (street.finished[0]&(1u<<static_cast<unsigned>(spot.action))));

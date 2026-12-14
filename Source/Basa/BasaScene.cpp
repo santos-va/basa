@@ -15,6 +15,11 @@ namespace
 {
     FLinearColor Tint(FName Id)
     {
+        if(Id=="YardGrass") return FLinearColor(.085f,.245f,.065f);
+        if(Id=="GrassTip") return FLinearColor(.19f,.38f,.085f);
+        if(Id=="GrassShade") return FLinearColor(.038f,.15f,.055f);
+        if(Id=="Footpath") return FLinearColor(.37f,.26f,.155f);
+        if(Id=="PathStone") return FLinearColor(.48f,.415f,.31f);
         if(Id=="Ice") return FLinearColor(.04f,.88f,1);
         if(Id=="Amber") return FLinearColor(1,.32f,.06f);
         if(Id=="Lime") return FLinearColor(.56f,1,.04f);
@@ -87,6 +92,8 @@ void ABasaGameMode::BuildRoom()
     for (bool& Moved : HasWalked) Moved=false;
     Accumulator=0;
     Pending[0]=Pending[1]=0;
+    Game.socialYard=!Game.station;
+    HiderBag.Reset();
     Game.patrol();
     for(FName Key:{FName("Cargo"),FName("Locker"),FName("Migill"),FName("Sproot"),FName("Drone"),FName("Core")})
     {
@@ -130,7 +137,7 @@ void ABasaGameMode::BuildRoom()
         }
     }
 
-    auto* Floor=Object("Box","Deck",WorldPosition(0,0,-.1f),{3600,3200,20});
+    auto* Floor=Object("Box",Game.station?"Deck":"YardGrass",WorldPosition(0,0,-.1f),{3600,3200,20});
     Floor->GetStaticMeshComponent()->SetCollisionProfileName(TEXT("BlockAllDynamic"));
     Floor->GetStaticMeshComponent()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
     auto MakeBatch = [&](FName Finish)
@@ -152,6 +159,52 @@ void ABasaGameMode::BuildRoom()
         if(!Group) Group=MakeBatch(Id);
         Group->AddInstance(FTransform(FQuat::Identity,Center,Size/100.),true);
     };
+    if (!Game.station)
+    {
+        // A winding gravel lane passes the central crate on the east side.
+        // Narrow side paths branch toward the worktables and the lawns.
+        auto PathX=[](float Z) {
+            return 3.65f*FMath::Exp(-Z*Z/30.f) - 1.05f*FMath::Sin(Z*.34f);
+        };
+        FRandomStream Scatter(383);
+        for (int Row = -72; Row <= 72; ++Row)
+        {
+            const float Z = Row * .25f;
+            const float X = PathX(Z);
+            const float Width = 260.f + Scatter.FRandRange(-12.f,12.f);
+            Trim("Footpath",WorldPosition(X,Z,.012f),{26,Width,2});
+            if (Row%4==0)
+            {
+                Trim("PathStone",WorldPosition(X+Scatter.FRandRange(-.55f,.55f),Z,.03f),
+                    {Scatter.FRandRange(28.f,50.f),Scatter.FRandRange(45.f,86.f),2.5});
+            }
+        }
+        for (float Z : {12.f,7.3f,2.f,-5.7f,-10.f})
+        {
+            const float Reach = Z>5.f ? 5.f : 11.f;
+            Trim("Footpath",WorldPosition(0,Z,.015f),{107,200*Reach,2.4});
+        }
+        for (int N=0; N<2200; ++N)
+        {
+            const float X=Scatter.FRandRange(-15.6f,15.6f), Z=Scatter.FRandRange(-17.7f,17.7f);
+            if (FMath::Abs(X-PathX(Z)) < 1.48f) continue;
+            bool OnTrack=false;
+            for (float Crossing : {12.f,7.3f,2.f,-5.7f,-10.f})
+                OnTrack |= FMath::Abs(Z-Crossing)<.61f && FMath::Abs(X)<(Crossing>5?5.2f:11.2f);
+            if (OnTrack) continue;
+            const float Height=Scatter.FRandRange(6.f,18.f);
+            const auto At=WorldPosition(X,Z,0);
+            for (int Blade=0;Blade<3;++Blade)
+            {
+                const FName Id = Blade==1 ? FName("GrassTip") : FName("GrassShade");
+                auto*& Group=Batches.FindOrAdd(Id);
+                if (!Group) Group=MakeBatch(Id);
+                const FVector Offset(Blade*3.,Blade*2.,Height*.46f);
+                Group->AddInstance(FTransform(FRotator(Blade*12-13,Scatter.FRandRange(0,180),17),
+                    At+Offset,FVector(.027,.047,Height/100.f)),true);
+            }
+        }
+    }
     auto* Fixture=Game.station ? nullptr : LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Basa/Studio/M_StudioFixture.M_StudioFixture"),nullptr,LOAD_NoWarn);
     for(auto& B:basa::Map)
     {
@@ -166,12 +219,12 @@ void ABasaGameMode::BuildRoom()
         if(Shape=="Box") A->GetStaticMeshComponent()->SetCollisionProfileName(TEXT("BlockAllDynamic"));
         Trim(Hide?"Ice":Game.station?"Amber":"Lime",WorldPosition(B.x,B.z,Height-.18f),{B.d*100+5,B.w*100+5,7});
     }
-    Trim("Steel",WorldPosition(0,9,.012f),{26,800,2});
+    if (Game.station) Trim("Steel",WorldPosition(0,9,.012f),{26,800,2});
     Trim("Lime",WorldPosition(0,-17.5f,3.2f),{32,425,18});
     for(int S:{-1,1})
     {
         Trim("Lime",WorldPosition(2*S,-17.5f,1.6f),{28,18,320});
-        Trim("Ice",WorldPosition(2.6f*S,11,.015f),{1330,8,2});
+        if (Game.station) Trim("Ice",WorldPosition(2.6f*S,11,.015f),{1330,8,2});
         for(int I=-14;I<16;I+=4)
         {
             Trim(Game.station?"Ice":"Amber",WorldPosition(15.96f*S,I,3),{170,15,68});
@@ -211,11 +264,7 @@ void ABasaGameMode::BuildRoom()
                 PlaceOriginal("StreetFacade",18.4f*S,Z,0,-90*S,1.f);
         for(int I=0;I<13;I++)
             Trim("Steel",WorldPosition(-15.f+I*2.5f,-20.4f,.02),{9,118,3});
-        for(int S : {-1,1})
-        {
-            PlaceOriginal(S<0?"StreetGuestB":"StreetGuestC",S*4.25f,14.4f,0,S*70.f,1.f);
-            PlaceOriginal(S<0?"StreetGuestA":"StreetGuestB",S*4.95f,14.65f,0,-S*100.f,1.f);
-        }
+        HiderBag=Object("Box","Amber",FVector::ZeroVector,{21,27,25});
         for(int Z=-15;Z<=6;Z+=5)
             for(int X=-14;X<=14;X+=2)
                 Trim("Amber",WorldPosition(X,Z,4.7f+.006f*X*X),{16,16,24});
@@ -303,8 +352,9 @@ void ABasaGameMode::SyncScene()
         const FVector Travel=NewLocation-Bots[I]->GetActorLocation();
         if (Guest && Travel.SizeSquared2D()>0.01) Bots[I]->SetActorRotation(FRotator(0,Travel.Rotation().Yaw,0));
         Bots[I]->SetActorLocation(NewLocation);
+        if(I==0 && HiderBag.IsValid()) HiderBag->SetActorLocation(WorldPosition(D.x,D.z,.8f)+Bots[I]->GetActorRightVector()*25.);
         PatrolRings[I]->SetWorldLocation(WorldPosition(D.x, D.z, .045f));
-        PatrolRings[I]->SetVisibility(D.disabled <= 0);
+        PatrolRings[I]->SetVisibility(Game.station && D.disabled <= 0);
     }
     for(int I=0;I<basa::Caches;I++) Items[I]->SetActorHiddenInGame(Game.owner[I]!=0);
     const auto& PartnerTask=Street.tasks[1];
@@ -327,7 +377,18 @@ void ABasaGameMode::FramePlayers()
         const double Aspect=double(FramedViewport.X)/FramedViewport.Y;
         const double Width=FMath::Max3(890.,FMath::Abs(FVector::DotProduct(Span,Shot.RotateVector(FVector::RightVector)))+460.,
             (FMath::Abs(FVector::DotProduct(Span,AxisUp))+420.)*Aspect);
-        const FVector Focus=(A+B)*.5+FVector(80,0,6);
+        FVector Focus=(A+B)*.5+FVector(80,0,6);
+        for (const auto& Task : Street.tasks)
+        {
+            if (!MapOpen && !Suspended && !Lobby && !Game.result &&
+                Task.action==basa::StreetAction::Grinder && Task.grindKind==basa::GrindKind::Jammed)
+            {
+                // In centimetres; read game time so pauses freeze the view and no drift accumulates.
+                const float T=Game.tick*basa::Dt;
+                Focus+=Shot.RotateVector(FVector(0,4.5f*FMath::Sin(81*T),2.5f*FMath::Sin(67*T)));
+                break;
+            }
+        }
         PlayView->SetActorLocationAndRotation(Focus-Shot.Vector()*5200,Shot);
         PlayView->GetCameraComponent()->SetOrthoWidth(Width);
     }

@@ -8,7 +8,7 @@ The bench at (5, 12) has one pipe for the current round. Both local players use 
 | Use raw residue | Spend four game mg | 30-second high, then 15-second headache |
 | Craft | Spend four game mg and one herb; add one hash token | Existing timer keeps ticking |
 | Use crafted hash | Spend one hash token; add two game mg | Start or refresh a 30-second high |
-| Work the grinder | Add one herb token | Existing timer keeps ticking |
+| Work the grinder | Convert one found bud into one herb token in the native yard | Existing timer keeps ticking |
 
 `StreetPlay::step` handles a fresh `Grip.pipeNext` at the pipe while the player is idle. Both players can select a mode, but only one can operate the shared pipe at once. The existing hand-action input starts or cancels the gesture. An unavailable recipe cannot start. `PipeState::canUse(slot)` checks the inventory and active phase. `complete(slot)` checks again and applies one transaction on successful completion. A cancelled or interrupted gesture costs nothing.
 

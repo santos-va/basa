@@ -2,7 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include "PipeState.h"
+#include "Grinder.h"
+#include "SocialYard.h"
 #include "StreetEnvelope.h"
 
 namespace basa {
@@ -18,8 +19,10 @@ struct Grip {
     float orientationX=0, orientationY=0, leftPressure=0, rightPressure=0;
     bool engage=false; // fresh press of both sticks together
     bool pipeNext=false, signal=false; // mode selection edge, partner signal level
+    bool yardSearch=false, yardOffer=false;
+    float leftStickX=0, leftStickY=0;
 };
-struct StreetTask {
+struct StreetTask : GrinderMotion {
     StreetAction action=StreetAction::None, lastAction=StreetAction::None;
     Outcome outcome=Outcome::None;
     float messageTime=0, targetAngle=0, targetPressure=0, requestedAngle=0, pressure=0;
@@ -83,7 +86,11 @@ struct StreetTask {
         switch(action) {
           case StreetAction::Drawer: targetAngle=.65f;targetPressure=.43f;break;
           case StreetAction::SmokeBreak: targetAngle=-1.38f+progress*5.1f;targetPressure=.62f;break;
-          case StreetAction::Grinder: targetAngle=1.57f;targetPressure=.42f;break;
+          case StreetAction::Grinder:
+              progress=clamp(progress+turn(grip.leftStickX,grip.leftStickY,
+                                          grip.orientationX,grip.orientationY)*workRate,0,1);
+              if(progress>=1) finish(Outcome::Success);
+              return;
           case StreetAction::Screen: targetAngle=.95f*std::sin(progress*9.f);targetPressure=.32f;break;
           default:return;
         }
@@ -97,6 +104,7 @@ struct StreetTask {
 struct StreetPlay {
     StreetTask tasks[Players]{};
     PipeState pipe;
+    SocialYard social;
     unsigned finished[Players]{};
     StreetAction nearby(const Person& p) const {
         if(p.done || p.locker>=0 || p.stunned>0 || p.y>.35f) return StreetAction::None;
@@ -109,15 +117,28 @@ struct StreetPlay {
     }
     void step(Round& world, Pad (&pads)[Players], const Grip (&grips)[Players]) {
         if(world.station || world.result)return;
+        if(world.socialYard)social.advance(world,pipe);
         for(int i=0;i<Players;i++) {
             auto& t=tasks[i];auto& p=world.p[i];const auto& g=grips[i];
             pipe.step(i,g.signal && world.available(i));
             t.messageTime=std::max(0.f,t.messageTime-Dt);
             if(t.action==StreetAction::None) {
                 const auto next=nearby(p);
+                if(world.socialYard && world.available(i) && p.y<.35f) {
+                    if(g.yardSearch)social.search(world,pipe,i);
+                    if(g.yardOffer)social.offer(world,i);
+                    if(next==StreetAction::Grinder && pipe.players[i].buds==0) {
+                        if(g.engage)social.players[i].say(YardEvent::NoStock);
+                        continue;
+                    }
+                }
                 if(next==StreetAction::SmokeBreak) {
                     auto& mode=pipe.players[i].mode;
                     if(g.pipeNext) mode=PipeState::next(mode);
+                    if(world.socialYard && mode!=PipeMode::Craft && !social.canSmoke(world,i)) {
+                        if(g.engage)social.players[i].say(YardEvent::Refused);
+                        continue;
+                    }
                     if(!pipe.canUse(i)) continue;
                 }
                 if(!g.engage || next==StreetAction::None || tasks[1-i].action==next) continue;
@@ -137,7 +158,12 @@ struct StreetPlay {
                 if(doing==StreetAction::SmokeBreak && !pipe.complete(i)) {
                     t.outcome=Outcome::Cancelled;
                 } else {
-                    if(doing==StreetAction::Grinder) ++pipe.players[i].herb;
+                    if(doing==StreetAction::Grinder) {
+                        if(world.socialYard)--pipe.players[i].buds;
+                        ++pipe.players[i].herb;
+                    }
+                    if(world.socialYard && doing==StreetAction::SmokeBreak && pipe.players[i].mode!=PipeMode::Craft)
+                        social.smoked(world,i);
                     finished[i]|=1u<<static_cast<unsigned>(doing);
                 }
             }

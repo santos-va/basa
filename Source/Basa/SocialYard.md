@@ -1,0 +1,13 @@
+# Courtyard guests and stashes
+
+The native yard opts in with `Round::socialYard`. `Round::patrol` moves guest 0 along the `YardWalk` route and the remaining guests through the courtyard. Guests do not attack, capture or present NPC stun targets. The orbital station and the browser round retain their existing rules.
+
+`StreetPlay::step` advances one `SocialYard` alongside the pipe at 60 Hz. The hider leaves one bud at each of three points, on its first arrival there. Following its route reveals search opportunities. A fresh search within reach and line of sight transfers exactly one bud to the searching player. Empty stashes do not refill when the hider walks back. A successful grinder action converts one bud into one prepared herb. Cancellation retains the bud. Both players start with one prepared herb. The grinder will not start empty. A new round resets the economy.
+
+An offer reaches the closest guest within 3.2 metres and clear sight. An available guest explicitly accepts through the message HUD; acceptance lasts 12 seconds and reserves that guest for the player. A completed herb, raw or hash session shares its portion with the accepting guest if still present within 4.5 metres. Crafting and cancelled sessions do not affect bystanders. Other witnessed solo sessions produce a 12-second social boycott scoped to that player. Guests who saw it turn down new offers and object to more smoking in their presence. Smoke and walls can obscure sight. Offers, messages, stocks, witnessed disapproval and the pipe timers share the game clock; pause stops it.
+
+Tolerance is a fictional meter with three levels. A completed smoke adds one level. The urge arrives 47, 42 or 37 seconds later at levels 1, 2 or 3. While craving, precision work advances at 90% speed. The 75% headache rate takes precedence. Tolerance drops a level for every 48 seconds spent outside the high, and waiting until level zero clears the urge. This creates a choice between searching for a scarce portion and waiting out discomfort. No inventory or social state persists between rounds.
+
+The public queries `nearbySpot`, `nearbyGuest` and `canSmoke` support contextual HUD and rendering. `advance`, `search`, `offer` and `smoked` update portable round state; they have no I/O. Inputs `Grip.yardSearch` and `Grip.yardOffer` are one-shot edges. `Tests/social_yard.cpp` exercises scarcity, peaceful traversal, two-player exclusion, milling, sharing, denial, witnesses, occlusion and craving. [Project wiki](../../wiki/README.md)
+
+Every call to `YardPlayer::say` increments `eventSerial`, including successive identical results. Native feedback consumers use the serial to distinguish a fresh contact from a persistent HUD message.
