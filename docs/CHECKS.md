@@ -67,3 +67,7 @@ The UE 5.8 Linux Development archive completed successfully. A 1280 × 720 priva
 The door, street, round and route fixtures passed. Courtyard co-op and duel routes also passed with native door collision enabled. The occupancy check prevents closing on a second player. Physical trigger feel remains a hands-on check.
 
 [Packaged keyhole view](door-keyhole.webp) · [Playtest controls](DOOR.md)
+
+## Door haptics · 2026-12-14
+
+Five portable tests passed (door cues, door, street, round and routes). The new Linux Development archive passed a private-display keyboard run across all three lock stages, opening and reclosing. A separate probe using the engine's bundled SDL3 matched player slot 0 to the USB DualSense and obtained successful returns for neutral adaptive-trigger and rumble commands. The launched desktop package loaded Entry, registered the DualSense and held its HID endpoint open. These checks cover gameplay and hardware routing. The strength and distinguishability of the three sensations await player feedback.

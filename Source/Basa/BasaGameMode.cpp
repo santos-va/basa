@@ -15,6 +15,8 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "Misc/App.h"
+#include "Engine/LocalPlayer.h"
 
 namespace
 {
@@ -81,9 +83,17 @@ void ABasaGameMode::BeginPlay()
     BuildRoom();
 }
 
+void ABasaGameMode::StopLockFeedback()
+{
+    LockOutput.Reset();
+    LockCues.reset();
+    PhysicalLockOwner = INDEX_NONE;
+}
+
 void ABasaGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
     if (MapOpen) GetWorld()->bShouldSimulatePhysics = PhysicsBeforeMap;
+    StopLockFeedback();
     StopFloorAudio();
     Super::EndPlay(EndPlayReason);
 }
@@ -118,7 +128,13 @@ void ABasaGameMode::FrameArena()
 void ABasaGameMode::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
-    ON_SCOPE_EXIT { SyncFloorAudio(); };
+    const bool FeedbackFocused = FApp::HasFocus();
+    ON_SCOPE_EXIT {
+        SyncFloorAudio();
+        if (Lobby || Suspended || MapOpen || Game.result || Door.owner < 0 ||
+            !FeedbackFocused || !Pads[0].IsValid() || !Pads[1].IsValid())
+            StopLockFeedback();
+    };
     if(!Pads[0].IsValid()||!Pads[1].IsValid()) return;
     FrameArena();
     auto* Keyboard=Pads[0].Get();
@@ -128,7 +144,7 @@ void ABasaGameMode::Tick(float DeltaSeconds)
     };
     basa::Pad Input[2]{};
     int32 Pressed[2]{};
-    basa::Grip Grips[2]{};
+    basa::Grip Grips[2]{}, PhysicalGrips[2]{};
     for(int I=0;I<2;I++)
     {
         auto* PC=Pads[I].Get();
@@ -155,8 +171,11 @@ void ABasaGameMode::Tick(float DeltaSeconds)
         Grip.leftPressure=PC->GetInputAnalogKeyState(EKeys::Gamepad_LeftTriggerAxis);
         Grip.rightPressure=PC->GetInputAnalogKeyState(EKeys::Gamepad_RightTriggerAxis);
         const FKey GripKey=I?EKeys::U:EKeys::E;
-        const bool Chord=(PC->IsInputKeyDown(EKeys::Gamepad_LeftThumbstick) &&
-                          PC->IsInputKeyDown(EKeys::Gamepad_RightThumbstick)) || Keyboard->IsInputKeyDown(GripKey);
+        auto& Physical = PhysicalGrips[I];
+        Physical = Grip;
+        Physical.engage = PC->IsInputKeyDown(EKeys::Gamepad_LeftThumbstick) &&
+                          PC->IsInputKeyDown(EKeys::Gamepad_RightThumbstick);
+        const bool Chord = Physical.engage || Keyboard->IsInputKeyDown(GripKey);
         Grip.engage=Chord && !GripHeld[I];
         GripHeld[I]=Chord;
         // The keyboard fallback rotates continuously and ramps pressure while held.
@@ -271,6 +290,27 @@ void ABasaGameMode::Tick(float DeltaSeconds)
         const int PrevPeeker=Door.peeker, PrevOwner=Door.owner, PrevStage=Door.stage;
         const bool WasLocked=Door.locked, WasOpen=Door.open;
         Door.step(Game,Step,Grips,Street);
+        if (PrevOwner != Door.owner)
+            StopLockFeedback();
+        if (Door.owner >= 0 && FeedbackFocused)
+        {
+            const auto& Physical = PhysicalGrips[Door.owner];
+            // Keyboard pressure is synthesized. Only the player's real grip drives feedback.
+            if (Physical.engage || Physical.leftPressure > .08f || Physical.rightPressure > .08f ||
+                FMath::Abs(Physical.orientationX) + FMath::Abs(Physical.orientationY) > .3f)
+                PhysicalLockOwner = Door.owner;
+            if (PhysicalLockOwner == Door.owner)
+            {
+                const auto* Player = Pads[Door.owner]->GetLocalPlayer();
+                if (Player)
+                {
+                    LockOutput.Update(Player->GetControllerId(), Door.targetPressure - Door.PressureTolerance,
+                                      Door.targetPressure + Door.PressureTolerance, Pads[Door.owner].Get());
+                    const auto Cue = LockCues.step(Door, Physical);
+                    if (Cue.milliseconds > 0) LockOutput.Pulse(Cue.low, Cue.high, Cue.milliseconds);
+                }
+            }
+        }
         if(PrevPeeker!=Door.peeker || PrevOwner!=Door.owner || PrevStage!=Door.stage ||
            WasLocked!=Door.locked || WasOpen!=Door.open)
             UE_LOG(LogTemp,Display,TEXT("BASA door peeker=%d owner=%d stage=%d locked=%d open=%d tick=%d"),

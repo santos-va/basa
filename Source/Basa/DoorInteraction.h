@@ -32,14 +32,20 @@ struct DoorInteraction : DoorGeometry {
         constexpr float angles[]={.65f,-1.15f,2.1f}, pressures[]={.35f,.68f,.47f};
         targetAngle=angles[stage];targetPressure=pressures[stage];
     }
+    bool inPressureZone(float value) const {
+        return std::abs(value-targetPressure)<PressureTolerance;
+    }
+    bool alignedWithTarget(const Grip& g) const {
+        const float inputAngle=std::atan2(g.orientationY,g.orientationX);
+        return std::hypot(g.orientationX,g.orientationY)>.3f &&
+               std::abs(std::remainder(inputAngle-targetAngle,6.2831853f))<AngleTolerance;
+    }
     void tune(const Grip& g) {
         angle=std::atan2(g.orientationY,g.orientationX);
         pressureLeft=g.leftPressure;pressureRight=g.rightPressure;
         pressure=(pressureLeft+pressureRight)*.5f;
-        const bool aligned=std::hypot(g.orientationX,g.orientationY)>.3f &&
-              std::abs(std::remainder(angle-targetAngle,6.2831853f))<AngleTolerance;
-        const bool steady=std::abs(g.leftPressure-targetPressure)<PressureTolerance &&
-                          std::abs(g.rightPressure-targetPressure)<PressureTolerance;
+        const bool aligned=alignedWithTarget(g);
+        const bool steady=inPressureZone(g.leftPressure) && inPressureZone(g.rightPressure);
         progress=clamp(progress+Dt*(aligned && steady?1.45f:-.50f),0,1);
         if(progress<1) return;
         progress=0;

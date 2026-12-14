@@ -34,3 +34,22 @@ With the room closed, its interior primitives render exclusively in scene captur
 4. Walk through the opening. Have the other player try closing with the room occupied, then empty the room and step back from the sill before trying again. Repeat using the other input slot.
 
 [Street controls](STREET.md) · [Project wiki](../wiki/README.md)
+
+## Feeling the lock on a DualSense
+
+Start the lock with both stick clicks. Squeeze one trigger slowly while leaving the other at rest. Each trigger meets moderate resistance in the green band and stronger resistance beyond it. The physical detents use the controller's ten travel segments. The HUD, audio-free vibration cues and scoring all use the continuous input thresholds. On each new lock stage the detents move with the target.
+
+| Gesture | Feedback |
+|---|---|
+| Either trigger enters its pressure band | Short, light click |
+| Right stick enters the target angle with sufficient tilt | Stronger, sharper click |
+| A trigger leaves its band or the stick loses alignment | Longer, lower buzz |
+| Hold steady, or switch to the next target | No repeating pulse |
+
+The controller running the lock owns the effects. Cancel, finish, pause, open the tactical map, switch focus or quit to release both triggers. Peek mode uses ordinary trigger travel. If the hardware adapter rejects resistance, the lock keeps its HUD and the player controller still receives the rumble cues.
+
+### Runtime contract and checks
+
+- `DoorInteraction.h` owns the angle and pressure predicates. `DoorHapticCues::step` takes door state and a real grip sample at 60 Hz. It stores three independent edge detectors. A change must survive three simulation ticks. Simultaneous events prioritize slip, then angle, then pressure. A new stage or owner silently seeds the detectors. It returns low/high amplitudes and a pulse duration; it does no I/O. Run `c++ -std=c++17 Tests/door_haptics.cpp -o /tmp/basa-haptics && /tmp/basa-haptics`.
+- `ABasaGameMode::Tick` samples the pad before keyboard emulation, selects the local player operating the lock, dispatches pulses and clears effects on interruption. `EndPlay` also calls cleanup.
+- `FDoorHapticOutput::Update` selects the local SDL3 gamepad, caches its device ID and current detents and sends the two-trigger profile only on a change. The Linux backend uses the PS5 effect payload via SDL. `Pulse` contributes the two motor levels through the owning Unreal player's dynamic force-feedback mixer. `Reset` releases the detents and stops both handles. Resistance requires a DualSense accessible through SDL HIDAPI. A USB reconnect on this workstation removes the temporary per-device access granted during this playtest. [SDL gamepad effect API](https://wiki.libsdl.org/SDL3/SDL_SendGamepadEffect)
