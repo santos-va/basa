@@ -1,10 +1,10 @@
 #include "BasaGameMode.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "CanvasItem.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
-#include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "InputCoreTypes.h"
 #include "Kismet/GameplayStatics.h"
@@ -15,11 +15,53 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 
+namespace
+{
+    constexpr float HeaderHeight = 38.f;
+    constexpr float FooterHeight = 64.f;
+
+    float HudScale(float Width, float Height)
+    {
+        return FMath::Clamp(FMath::Min(Width / 980.f, Height / 660.f), .55f, 1.8f);
+    }
+
+    FString PlayerHint(const basa::Round& Round, int32 Index)
+    {
+        const auto& Player = Round.p[Index];
+        if (Player.done) return TEXT("Біля виходу · чекаємо напарника");
+        if (Player.stunned > 0) return TEXT("Оглушення");
+        int32 Id;
+        const TCHAR* Use = Index == 0 ? TEXT("X / F") : TEXT("X / J");
+        switch (Round.action(Index, Id))
+        {
+            case basa::Take:   return FString::Printf(TEXT("%s   Взяти модуль"), Use);
+            case basa::Hide:   return FString::Printf(TEXT("%s   Сховатися"), Use);
+            case basa::Leave:  return FString::Printf(TEXT("%s   Вийти зі схованки"), Use);
+            case basa::Finish: return FString::Printf(TEXT("%s   Вийти через ворота"), Use);
+            case basa::Wait:   return TEXT("Схованку зайнято");
+            default: break;
+        }
+        if (Round.target(Index) >= 0)
+            return Index == 0 ? TEXT("Y / R   Оглушити") : TEXT("Y / L   Оглушити");
+        return Round.remaining(Index) <= 0 ? TEXT("До зелених воріт") : TEXT("Збирай зелені модулі");
+    }
+}
+
 void ABasaGameMode::BeginPlay()
 {
     Super::BeginPlay();
     if(GetGameInstance()->GetNumLocalPlayers()<2)
         UGameplayStatics::CreatePlayer(this,-1,true);
+    MapView = GetWorld()->SpawnActor<ACameraActor>();
+    PlayView = GetWorld()->SpawnActor<ACameraActor>();
+    for (ACameraActor* View : {MapView.Get(), PlayView.Get()})
+    {
+        auto* Camera = View->GetCameraComponent();
+        Camera->SetProjectionMode(ECameraProjectionMode::Orthographic);
+        Camera->SetConstraintAspectRatio(false);
+        Camera->bOverrideAspectRatioAxisConstraint = true;
+        Camera->SetAspectRatioAxisConstraint(AspectRatio_MaintainXFOV);
+    }
     for(int I=0;I<2;I++)
     {
         auto* PC=UGameplayStatics::GetPlayerController(this,I);
@@ -31,28 +73,109 @@ void ABasaGameMode::BeginPlay()
         }
         Pads[I]=PC;
         AddTickPrerequisiteActor(PC);
-        Views[I]=GetWorld()->SpawnActor<ACameraActor>();
-        Views[I]->GetCameraComponent()->bConstrainAspectRatio=false;
-        Views[I]->GetCameraComponent()->SetFieldOfView(83);
-        PC->SetViewTarget(Views[I].Get());
+        PC->SetViewTarget(PlayView.Get());
         PC->SetInputMode(FInputModeGameOnly());
     }
+    FrameArena();
     BuildRoom();
 }
 
-int32 ABasaGameMode::Slot(const APlayerController* PC) const { return Pads[1].Get()==PC?1:0; }
+void ABasaGameMode::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    if (MapOpen) GetWorld()->bShouldSimulatePhysics = PhysicsBeforeMap;
+    Super::EndPlay(EndPlayReason);
+}
+
+void ABasaGameMode::FrameArena()
+{
+    FIntPoint Viewport;
+    Pads[0]->GetViewportSize(Viewport.X, Viewport.Y);
+    if (Viewport.X <= 0 || Viewport.Y <= 0 || Viewport == FramedViewport) return;
+    FramedViewport = Viewport;
+
+    const FRotator Rotation(-60, 0, 0);
+    const FVector Up = Rotation.RotateVector(FVector::UpVector);
+    FBox Bounds(ForceInit);
+    for (const auto& Box : basa::Map)
+    {
+        Bounds += WorldPosition(Box.x - Box.w / 2, Box.z - Box.d / 2, 0);
+        Bounds += WorldPosition(Box.x + Box.w / 2, Box.z + Box.d / 2, Box.h);
+    }
+    const float Scale = HudScale(Viewport.X, Viewport.Y);
+    const float FreeHeight = FMath::Max(1.f, Viewport.Y - (HeaderHeight + FooterHeight) * Scale);
+    const FVector Size = Bounds.GetSize();
+    // Both maps share these collision bounds. Keep a metre around each edge for player tags and jumps.
+    const double UnitsPerPixel = FMath::Max((Size.Y + 200) / Viewport.X,
+        (Size.X * Up.X + Size.Z * Up.Z + 200) / FreeHeight);
+    const FVector Center = Bounds.GetCenter() + Up * ((HeaderHeight - FooterHeight) * Scale * UnitsPerPixel / 2);
+    // The provisional play shot uses this framing too. The tactical camera stays fixed when play art changes.
+    for (ACameraActor* View : {MapView.Get(), PlayView.Get()})
+    {
+        View->SetActorLocationAndRotation(Center - Rotation.Vector() * 6000, Rotation);
+        View->GetCameraComponent()->SetOrthoWidth(UnitsPerPixel * Viewport.X);
+    }
+}
 
 void ABasaGameMode::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
     if(!Pads[0].IsValid()||!Pads[1].IsValid()) return;
+    FrameArena();
     auto* Keyboard=Pads[0].Get();
     auto Tap=[&](const FKey& Key)
     {
         return Pads[0]->WasInputKeyJustPressed(Key)||Pads[1]->WasInputKeyJustPressed(Key);
     };
+    basa::Pad Input[2]{};
+    int32 Pressed[2]{};
+    for(int I=0;I<2;I++)
+    {
+        auto* PC=Pads[I].Get();
+        auto Axis=[PC](FKey Key)
+        {
+            const float V=PC->GetInputAnalogKeyState(Key);
+            return FMath::Sign(V)*FMath::Max(0.f,(FMath::Abs(V)-.16f)/.84f);
+        };
+        auto Digital=[Keyboard](FKey Plus,FKey Minus)
+        {
+            return float(Keyboard->IsInputKeyDown(Plus))-float(Keyboard->IsInputKeyDown(Minus));
+        };
+        auto& K=Input[I];
+        K.x=FMath::Clamp(Axis(EKeys::Gamepad_LeftX)+Digital(I?EKeys::Right:EKeys::D,I?EKeys::Left:EKeys::A),-1.f,1.f);
+        K.z=FMath::Clamp(-Axis(EKeys::Gamepad_LeftY)+Digital(I?EKeys::Down:EKeys::S,I?EKeys::Up:EKeys::W),-1.f,1.f);
+        auto Bind=[&](int Mask,FKey Button,FKey Key)
+        {
+            if(PC->IsInputKeyDown(Button)||Keyboard->IsInputKeyDown(Key)) K.keys|=Mask;
+            if(PC->WasInputKeyJustPressed(Button)||Keyboard->WasInputKeyJustPressed(Key)) Pressed[I]|=Mask;
+        };
+        Bind(basa::Use,EKeys::Gamepad_FaceButton_Left,I?EKeys::J:EKeys::F);
+        Bind(basa::Smoke,EKeys::Gamepad_FaceButton_Right,I?EKeys::K:EKeys::G);
+        Bind(basa::Stun,EKeys::Gamepad_FaceButton_Top,I?EKeys::L:EKeys::R);
+        Bind(basa::Jump,EKeys::Gamepad_FaceButton_Bottom,I?EKeys::M:EKeys::SpaceBar);
+    }
+    if (!Game.result && (Tap(EKeys::Tab) || Tap(EKeys::Gamepad_Special_Left)))
+    {
+        MapOpen = !MapOpen;
+        if (MapOpen) PhysicsBeforeMap = GetWorld()->bShouldSimulatePhysics;
+        GetWorld()->bShouldSimulatePhysics = !MapOpen && PhysicsBeforeMap;
+        for (int32 I = 0; I < basa::Players; ++I)
+        {
+            Pads[I]->SetViewTarget(MapOpen ? MapView.Get() : PlayView.Get());
+            Pending[I] = 0;
+            HeldOnMapClose[I] = MapOpen ? 0 : Input[I].keys;
+        }
+        return;
+    }
     if(Tap(EKeys::F3)) ShowPlan=!ShowPlan;
     if(ShowPlan && (PlanTimer-=DeltaSeconds)<=0){ ReadPlan();PlanTimer=.55f; }
+    if (MapOpen) return;
+    for (int32 I = 0; I < basa::Players; ++I)
+    {
+        // A button held while consulting the map becomes usable on its next press.
+        HeldOnMapClose[I] &= Input[I].keys & ~Pressed[I];
+        Input[I].keys &= ~HeldOnMapClose[I];
+        Pressed[I] &= ~HeldOnMapClose[I];
+    }
     const bool Accept=Tap(EKeys::Enter)||Tap(EKeys::Gamepad_FaceButton_Bottom);
     if(Game.result||Suspended)
     {
@@ -69,6 +192,7 @@ void ABasaGameMode::Tick(float DeltaSeconds)
             {
                 const bool Team=Game.coop, Orbit=Game.station;
                 Game=basa::Round{};Game.coop=Team;Game.station=Orbit;
+                Game.p[0].previous=Game.p[1].previous=basa::Jump;
                 BuildRoom();
             }
             return;
@@ -91,35 +215,7 @@ void ABasaGameMode::Tick(float DeltaSeconds)
         return;
     }
     if(Suspended) return;
-    basa::Pad Input[2]{};
-    for(int I=0;I<2;I++)
-    {
-        auto* PC=Pads[I].Get();
-        auto Axis=[PC](FKey Key)
-        {
-            const float V=PC->GetInputAnalogKeyState(Key);
-            return FMath::Sign(V)*FMath::Max(0.f,(FMath::Abs(V)-.16f)/.84f);
-        };
-        auto Digital=[Keyboard](FKey Plus,FKey Minus)
-        {
-            return float(Keyboard->IsInputKeyDown(Plus))-float(Keyboard->IsInputKeyDown(Minus));
-        };
-        auto& K=Input[I];
-        K.x=FMath::Clamp(Axis(EKeys::Gamepad_LeftX)+Digital(I?EKeys::Right:EKeys::D,I?EKeys::Left:EKeys::A),-1.f,1.f);
-        K.z=FMath::Clamp(-Axis(EKeys::Gamepad_LeftY)+Digital(I?EKeys::Down:EKeys::S,I?EKeys::Up:EKeys::W),-1.f,1.f);
-        K.turn=FMath::Clamp(Axis(EKeys::Gamepad_RightX)+Digital(I?EKeys::Period:EKeys::E,I?EKeys::Comma:EKeys::Q),-1.f,1.f);
-        K.tilt=Axis(EKeys::Gamepad_RightY);
-        auto Bind=[&](int Mask,FKey Button,FKey Key)
-        {
-            if(PC->IsInputKeyDown(Button)||Keyboard->IsInputKeyDown(Key)) K.keys|=Mask;
-            if(PC->WasInputKeyJustPressed(Button)||Keyboard->WasInputKeyJustPressed(Key)) Pending[I]|=Mask;
-        };
-        Bind(basa::Use,EKeys::Gamepad_FaceButton_Left,I?EKeys::J:EKeys::F);
-        Bind(basa::Smoke,EKeys::Gamepad_FaceButton_Right,I?EKeys::K:EKeys::G);
-        Bind(basa::Stun,EKeys::Gamepad_FaceButton_Top,I?EKeys::L:EKeys::R);
-        Bind(basa::Jump,EKeys::Gamepad_FaceButton_Bottom,I?EKeys::M:EKeys::SpaceBar);
-        Bind(basa::Camera,EKeys::Gamepad_RightThumbstick,I?EKeys::N:EKeys::C);
-    }
+    for (int32 I = 0; I < basa::Players; ++I) Pending[I] |= Pressed[I];
     Accumulator+=FMath::Min(DeltaSeconds,.2f);
     while(Accumulator>=basa::Dt)
     {
@@ -134,40 +230,150 @@ void ABasaHUD::DrawHUD()
 {
     Super::DrawHUD();
     const auto* Mode=GetWorld()->GetAuthGameMode<ABasaGameMode>();
-    if(!Mode||!Canvas) return;
-    const auto& R=Mode->State();
-    const int I=Mode->Slot(GetOwningPlayerController());
-    const auto& P=R.p[I];
-    const FLinearColor Ink(.03f,.05f,.1f,.88f),Lime(.56f,1,.08f),White(1,1,1);
-    const float W=Canvas->SizeX,H=Canvas->SizeY,Scale=FMath::Clamp(W/580.f,.7f,1.65f);
-    auto TextAt=[&](const FString& S,float Y,FLinearColor C)
+    if (!Mode || !Canvas || !GetOwningPlayerController()->IsPrimaryPlayer()) return;
+
+    const auto& Round = Mode->State();
+    const bool Map = Mode->IsMapOpen();
+    const float W = Canvas->SizeX, H = Canvas->SizeY;
+    const float Scale = HudScale(W, H);
+    const FLinearColor Ink(.018f, .028f, .047f, .96f), Muted(.67f, .74f, .82f), Lime(.65f, 1.f, .14f);
+    const FLinearColor Accent[] = {FLinearColor(.18f, .91f, 1.f), FLinearColor(1.f, .47f, .24f)};
+    const TCHAR* Names[] = {TEXT("Migill"), TEXT("Sproot")};
+    const TCHAR* Location = Round.station ? TEXT("ОРБІТА") : TEXT("НІЧНИЙ ДВІР");
+    const TCHAR* Rule = Round.coop ? TEXT("Кооперація") : TEXT("Дуель");
+    auto Label = [&](const FString& S, FLinearColor Color, float X, float Y, float Width, float Height, bool Center = false)
     {
-        DrawText(S,C,18,Y,GEngine->GetMediumFont(),Scale,false);
+        float TextWidth = 0, TextHeight = 0;
+        UFont* Font = GEngine->GetMediumFont();
+        GetTextSize(S, TextWidth, TextHeight, Font);
+        if (TextWidth <= 0 || TextHeight <= 0 || Width <= 0) return;
+        const float Zoom = FMath::Min(Height * Scale / TextHeight, Width / TextWidth);
+        DrawText(S, Color, X + (Center ? (Width - TextWidth * Zoom) / 2 : 0), Y, Font, Zoom);
     };
-    DrawRect(Ink,0,0,W,67*Scale);
-    TextAt(FString::Printf(TEXT("%s   •   %d / %d    |    %ds    |    %s"),
-        I?TEXT("Sproot"):TEXT("Migill"),(R.coop?5:3)-R.remaining(I),R.coop?5:3,
-        180-R.tick/basa::Rate,R.low()?TEXT("0.3 G"):TEXT("1 G")),8*Scale,Lime);
-    TextAt(FString::Printf(TEXT("B   Дим  %.0f с      A   Стрибок      R3   Камера"),FMath::CeilToFloat(P.smoke)),33*Scale,White);
-    DrawRect(FLinearColor::Red,0,63*Scale,W*P.alert,4*Scale);
-    if(Mode->IsLobby()||Mode->IsSuspended()||R.result)
+
+    const float Margin = 12 * Scale;
+    DrawRect(Ink, 0, 0, W, HeaderHeight * Scale);
+    const FString Heading = Map ? FString::Printf(TEXT("Тактична мапа   /   %s"), Location)
+                                : FString::Printf(TEXT("%s   /   %s"), Location, Rule);
+    Label(Heading, Map ? Lime : FLinearColor::White, Margin, 9 * Scale, W * .32f - Margin, 20);
+    const FString Goal = Round.coop
+        ? FString::Printf(TEXT("Модулі   %d / %d"), basa::Caches - Round.remaining(0), basa::Caches)
+        : FString(TEXT("3 модулі й вихід"));
+    Label(Goal, Lime, W * .33f, 9 * Scale, W * .34f, 20, true);
+    const int32 Seconds = 180 - Round.tick / basa::Rate;
+    const FString Clock = FString::Printf(TEXT("%d:%02d%s"), Seconds / 60, Seconds % 60,
+        Round.station ? (Round.low() ? TEXT("   ·   0.3 G") : TEXT("   ·   1 G")) : TEXT(""));
+    const FString ClockAndMapKey = (Map || Round.result) ? Clock : FString::Printf(TEXT("%s     Tab / View   Мапа"), *Clock);
+    Label(ClockAndMapKey, FLinearColor::White, W * .67f, 9 * Scale, W * .33f - Margin, 19, true);
+
+    if (!Map && (Mode->IsLobby() || Mode->IsSuspended() || Round.result))
     {
-        DrawRect(Ink,0,H*.36f,W,120*Scale);
-        const TCHAR* Results[]={TEXT(""),TEXT("Переміг Migill"),TEXT("Переміг Sproot"),TEXT("Командна перемога"),TEXT("Нічия"),TEXT("Час вийшов")};
-        TextAt(R.result?Results[R.result]:Mode->IsSuspended()?TEXT("Пауза"):TEXT("BASA   /   01 + 02"),H*.36f+12*Scale,Lime);
-        TextAt(FString::Printf(TEXT("↔ %s     ↕ %s"),R.coop?TEXT("Кооперація"):TEXT("Дуель"),
-            R.station?TEXT("Орбіта"):TEXT("Двір")),H*.36f+42*Scale,White);
-        TextAt(Mode->IsLobby()?TEXT("A / Enter   Старт     F3   Ескіз"):TEXT("A / Enter   Далі     Y / Home   Меню"),H*.36f+76*Scale,Lime);
+        const bool Lobby = Mode->IsLobby();
+        const float CardW = FMath::Min(W - 2 * Margin, 568 * Scale);
+        const float CardH = (Lobby ? 263 : 108) * Scale;
+        const float X = (W - CardW) / 2, Y = (H - CardH) / 2;
+        DrawRect(Ink, X, Y, CardW, CardH);
+        DrawRect(Lime, X, Y, CardW, 2 * Scale);
+        const TCHAR* Results[] = {TEXT(""), TEXT("Переміг Migill"), TEXT("Переміг Sproot"),
+            TEXT("Командна перемога"), TEXT("Нічия"), TEXT("Час вийшов")};
+        Label(Lobby ? TEXT("BASA") : Round.result ? Results[Round.result] : TEXT("Пауза"),
+            Lime, X + Margin, Y + 10 * Scale, CardW - 2 * Margin, 32, true);
+        if (Lobby)
+        {
+            Label(FString::Printf(TEXT("← →   %s       ↑ ↓   %s"), Rule, Location), FLinearColor::White,
+                X + Margin, Y + 53 * Scale, CardW - 2 * Margin, 20, true);
+            Label(Round.coop ? TEXT("Зберіть п’ять модулів на двох і разом вийдіть через ворота.")
+                             : TEXT("Збери три модулі та першим вийди через ворота."),
+                Muted, X + Margin, Y + 81 * Scale, CardW - 2 * Margin, 16, true);
+            const TCHAR* Controls[4][6] = {
+                {TEXT(""), TEXT("Рух"), TEXT("Дія"), TEXT("Дим"), TEXT("Оглушення"), TEXT("Стрибок")},
+                {TEXT("Геймпад"), TEXT("Лівий стік"), TEXT("X"), TEXT("B"), TEXT("Y"), TEXT("A")},
+                {Names[0], TEXT("WASD"), TEXT("F"), TEXT("G"), TEXT("R"), TEXT("Пробіл")},
+                {Names[1], TEXT("Стрілки"), TEXT("J"), TEXT("K"), TEXT("L"), TEXT("M")}
+            };
+            const float CellW = (CardW - 2 * Margin) / 6;
+            for (int32 Row = 0; Row < 4; ++Row)
+                for (int32 Col = 0; Col < 6; ++Col)
+                    Label(Controls[Row][Col], Row >= 2 ? Accent[Row - 2] : Muted,
+                        X + Margin + Col * CellW, Y + (113 + 22 * Row) * Scale, CellW, 16, true);
+            Label(TEXT("A / Enter   Почати раунд"), Lime, X + Margin, Y + 210 * Scale, CardW - 2 * Margin, 22, true);
+            Label(TEXT("Start / P   Пауза       Tab / View   Мапа       F3   Ескіз"), Muted, X + Margin, Y + 238 * Scale, CardW - 2 * Margin, 15, true);
+        }
+        else
+        {
+            const TCHAR* Action = Round.result ? TEXT("A / Enter   Зіграти ще") : TEXT("A / Enter   Продовжити");
+            Label(FString::Printf(TEXT("%s       Y / Home   Меню"), Action), FLinearColor::White,
+                X + Margin, Y + 60 * Scale, CardW - 2 * Margin, 19, true);
+        }
         return;
     }
-    int Id;
-    const TCHAR* Hints[]={TEXT(""),TEXT("X   Взяти модуль"),TEXT("X   Сховатися"),TEXT("X   Вийти зі схованки"),TEXT("X   Завершити"),TEXT("Зайнято")};
-    const auto* Hint=Hints[R.action(I,Id)];
-    if(P.stunned>0) Hint=TEXT("Оглушення");
-    else if(P.done) Hint=TEXT("Чекаємо напарника");
-    else if(!*Hint&&R.target(I)>=0) Hint=TEXT("Y   Оглушити");
-    else if(!*Hint) Hint=R.remaining(I)<=0?TEXT("До зелених воріт"):TEXT("Збирай зелені модулі");
-    DrawRect(Ink,0,H-42*Scale,W,42*Scale);TextAt(Hint,H-32*Scale,Lime);
+
+    for (int32 I = 0; I < basa::Caches; ++I)
+    {
+        if (Round.owner[I]) continue;
+        const auto& Loot = basa::Loot[I];
+        const FVector At = Project(Mode->WorldPosition(Loot.x, Loot.z, 1.24f));
+        auto Diamond = [&](float Side, FLinearColor Color)
+        {
+            const FVector2D Size(Side * Scale, Side * Scale);
+            FCanvasTileItem Tile(FVector2D(At.X, At.Y) - Size / 2, Size, Color);
+            Tile.PivotPoint = FVector2D(.5, .5);
+            Tile.Rotation.Yaw = 45;
+            Canvas->DrawItem(Tile);
+        };
+        Diamond(13, Ink);
+        Diamond(9, Lime);
+    }
+
+    FVector Anchors[basa::Players];
+    for (int32 I = 0; I < basa::Players; ++I)
+    {
+        const auto& P = Round.p[I];
+        FVector At = Mode->WorldPosition(P.x, P.z, P.y + 1.8f);
+        if (P.locker >= 0)
+        {
+            const auto& Locker = basa::Map[P.locker];
+            At = Mode->WorldPosition(Locker.x, Locker.z, Locker.h);
+        }
+        Anchors[I] = Project(At);
+    }
+    const float Tag = 18 * Scale;
+    const bool Close = FMath::Abs(Anchors[0].X - Anchors[1].X) < Tag + 2 * Scale &&
+        FMath::Abs(Anchors[0].Y - Anchors[1].Y) < Tag + 2 * Scale;
+    const int32 Left = Anchors[0].X <= Anchors[1].X ? 0 : 1;
+    for (int32 I = 0; I < basa::Players; ++I)
+    {
+        const float Shift = Close ? (I == Left ? -Tag : Tag) * .6f : 0;
+        const float X = Anchors[I].X + Shift, Y = Anchors[I].Y - Tag - 5 * Scale;
+        DrawLine(X, Y + Tag, Anchors[I].X, Anchors[I].Y, Accent[I], 2 * Scale);
+        DrawRect(Ink, X - Tag / 2, Y, Tag, Tag);
+        Label(I == 0 ? TEXT("1") : TEXT("2"), Accent[I], X - Tag / 2, Y + Scale, Tag, 16, true);
+        if (Map) continue;
+
+        const auto& P = Round.p[I];
+        const float CardX = W * .5f * I, CardW = W * .5f - Scale, CardY = H - FooterHeight * Scale;
+        DrawRect(Ink, CardX, CardY, CardW, FooterHeight * Scale);
+        DrawRect(Accent[I], CardX, CardY, 3 * Scale, FooterHeight * Scale);
+        const FString Smoke = P.smoke > 0
+            ? FString::Printf(TEXT("Дим за %d с"), FMath::CeilToInt(P.smoke)) : FString(TEXT("Дим готовий"));
+        const FString Status = FString::Printf(TEXT("%d   %s     %d мод.     %s"), I + 1, Names[I], P.score, *Smoke);
+        Label(Status, Accent[I], CardX + Margin, CardY + 6 * Scale, CardW - 2 * Margin, 18);
+        Label(PlayerHint(Round, I), FLinearColor::White, CardX + Margin, CardY + 30 * Scale, CardW - 2 * Margin, 18);
+        DrawRect(FLinearColor(.19f, .22f, .26f), CardX + Margin, H - 7 * Scale, CardW - 2 * Margin, 3 * Scale);
+        DrawRect(FLinearColor(1.f, .15f, .11f), CardX + Margin, H - 7 * Scale, (CardW - 2 * Margin) * P.alert, 3 * Scale);
+    }
+    if (Map)
+    {
+        const float Top = H - FooterHeight * Scale;
+        DrawRect(Ink, 0, Top, W, FooterHeight * Scale);
+        Label(TEXT("1   Migill"), Accent[0], Margin, Top + 6 * Scale, W * .18f - Margin, 17, true);
+        Label(TEXT("2   Sproot"), Accent[1], W * .18f, Top + 6 * Scale, W * .18f, 17, true);
+        Label(TEXT("Ромб   ·   Модуль"), Lime, W * .36f, Top + 6 * Scale, W * .27f, 17, true);
+        Label(TEXT("Кільце   ·   Радіус патруля"), Muted, W * .63f, Top + 6 * Scale, W * .37f - Margin, 17, true);
+        const TCHAR* Back = Mode->IsLobby() ? TEXT("До лобі") : Mode->IsSuspended() ? TEXT("До паузи") : TEXT("До гри");
+        Label(FString::Printf(TEXT("Tab / View   %s"), Back), FLinearColor::White, Margin, Top + 34 * Scale,
+            W - 2 * Margin, 19, true);
+    }
 }
 
 // Development overlay only. The board never writes level geometry or source.
@@ -200,7 +406,7 @@ void ABasaGameMode::ReadPlan()
             if(--Budget<0)return;
             const auto& Pair=Pt->AsArray();
             if(Pair.Num()!=2) continue;
-            const FVector Q(-100*Pair[1]->AsNumber(),100*Pair[0]->AsNumber(),18);
+            const FVector Q = WorldPosition(Pair[0]->AsNumber(), Pair[1]->AsNumber(), .18f);
             if(!N) Start=Q;
             else if(M->GetStringField(TEXT("kind"))==TEXT("rect"))
             {

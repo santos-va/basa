@@ -2,11 +2,13 @@
 <html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>BASA • Гра на двох</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#060b19;color:#f4f7ff;font:500 clamp(13px,1.08vw,19px) Arial,sans-serif;overflow:hidden;--lime:#d2ff54;--ice:#5ff4ff;--peach:#ff9473}
-canvas{display:block;position:fixed;inset:0}button{font:inherit;color:inherit;cursor:pointer;border:none;background:none;padding:0}
+*{box-sizing:border-box}body{margin:0;background:#060b19;color:#f4f7ff;font:500 clamp(13px,1.08vw,19px) Arial,sans-serif;overflow:hidden;--lime:#d2ff54;--ice:#5ff4ff;--peach:#ff9473;height:100vh;height:100dvh;display:flex;flex-direction:column}
+#stage{position:relative;flex:1;min-height:0;overflow:hidden}
+#screen,#markers,#landmarks{display:block;position:absolute;inset:0;width:100%;height:100%}#markers,#landmarks{pointer-events:none}
+button{font:inherit;color:inherit;cursor:pointer;border:none;background:none;padding:0}
 [hidden]{display:none!important}
 #panel,#help{position:fixed;inset:0;background:linear-gradient(90deg,rgba(5,9,21,.99),rgba(6,11,25,.92) 23%,rgba(5,10,24,.35) 56%,transparent 80%),linear-gradient(0deg,#060817b0,transparent 35%);display:flex;flex-direction:column;justify-content:center;padding:4vh 6vw}
-.tag,.legend,footer,.hud small{font:bold .79em 'Courier New',monospace;text-transform:uppercase;letter-spacing:.13em}
+.tag,.legend,footer{font:bold .79em 'Courier New',monospace;text-transform:uppercase;letter-spacing:.13em}
 .tag{color:var(--lime);display:flex;gap:1em;align-items:center}
 .tag:before{content:'';background:repeating-linear-gradient(90deg,currentColor 0 5px,transparent 5px 8px);width:29px;height:12px;transform:skew(-22deg)}
 h1{font:1000 clamp(63px, min(10vw,16vh),190px)/.92 Arial,sans-serif;letter-spacing:-.085em;transform:skew(-10deg);margin:.12em 0 .22em -.025em;width:fit-content}
@@ -17,34 +19,50 @@ h1.compact{font-size:min(6vw,9vh);letter-spacing:-.04em;margin:.4em 0}
 button:hover,button:focus-visible{outline:2px solid white;outline-offset:2px}
 #desc{color:#d7dfef;line-height:1.5;min-height:3.1em;margin:1.3em 0}
 #go{background:var(--lime);color:#09101c;display:flex;justify-content:space-between;align-items:center;width:100%;padding:1em 1.25em;border:none;font-size:1.1em}
-#go span:last-child{font:bold .78em monospace}#tips{margin-top:1.3em;display:flex;align-items:center;gap:1.6em;font-size:.88em;color:#e3eafa}
+#go span:last-child{font:bold .78em monospace}#tips{margin-top:1.3em;display:flex;align-items:center;flex-wrap:wrap;gap:.7em 1.4em;font-size:.88em;color:#e3eafa}
 footer{position:absolute;bottom:4vh;left:6vw;right:6vw;display:flex;gap:2em;align-items:center;text-shadow:0 1px 5px black}
 footer i{display:inline-block;width:.8em;height:.8em;border-radius:50%;background:currentColor;margin-right:.65em}
 footer span:first-child{color:var(--ice)}footer span:nth-child(2){color:var(--peach)}footer span:last-child{margin-left:auto}
 #help{background:#060b19f7;align-items:center;line-height:1.55}#help article{width:min(46em,95%)}h2{font-size:2em;margin:.5em 0}
 table{width:100%;border-collapse:collapse;text-align:left}th,td{border-bottom:1px solid #344057;padding:.42em .3em}th{color:var(--lime)}
 #back{color:var(--lime);font-weight:bold}
-#hud{position:fixed;inset:0;pointer-events:none;display:flex}
-.hud{width:50%;position:relative;padding:2vw;text-shadow:0 2px 6px black;background:linear-gradient(#050815bd,transparent 22%,transparent 75%,#060814dc)}
-.hud+.hud{border-left:3px solid #080b12}
-.hud:first-of-type header{padding-right:3.8em}
-.hud:last-of-type header{padding-left:3.8em}
-.hud small{font-size:.76em}
-
-.hud header,.hud .foot{display:flex;justify-content:space-between;align-items:center;gap:1em}
-.hud b{color:var(--accent);font-size:1.15em}
-.hud .warn{height:4px;margin:.6em 0;background:#ffffff24}.warn div{height:100%;background:#ff6750}
-.hud .foot{position:absolute;bottom:2vw;left:2vw;right:2vw;font-weight:bold;font-size:.88em}
-.prompt{position:absolute;bottom:16%;left:50%;transform:translateX(-50%);background:#080f1cec;white-space:nowrap;border-radius:5px;color:var(--lime);padding:.7em 1em;font-weight:bold}.prompt:empty{display:none}
-.reticle{position:absolute;top:50%;left:50%;border:2px solid white;border-radius:50%;width:7px;height:7px;box-shadow:0 0 5px black}
-#clock{position:absolute;top:1.3vw;left:50%;transform:translateX(-50%);padding:.5em 1em;background:#070c1e;border-radius:4px;text-align:center;font:bold 1.1em monospace}
-#clock small{font-size:.7em;color:var(--lime)}.map{position:absolute;top:calc(2vw + 4.7em);left:2vw;width:min(9vw,16vh);height:min(10.1vw,18vh);background:#050a18ad;border:1px solid #ffffff3b;border-radius:4px}
+#hud{flex:none;padding:.75em max(2vw,.6em);display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:start;gap:clamp(.65em,3.8vw,5em);background:#0b1220;border-bottom:1px solid #344057}
+.hud{min-width:0;width:min(100%,32em);font-size:clamp(12px,.96vw,16px)}
+.hud:first-of-type{grid-column:1;grid-row:1;justify-self:end}.hud:last-of-type{grid-column:3;grid-row:1}
+.hud header,.hud .info,.hud .foot{display:flex;align-items:baseline;gap:.65em}
+.hud header{border-bottom:2px solid #26334b;padding-bottom:.3em}
+.hud b{font-size:1.12em;color:var(--accent)}.hud strong{margin-left:auto;font:700 1em monospace}
+.number,.marker{background:var(--accent);color:#071222;border-radius:.28em;font:800 13px/1 monospace}
+.number{padding:.17em .39em}
+.marker{position:absolute;left:0;top:0;min-width:20px;height:20px;padding:2px 4px;border:1px solid #0b1420;display:grid;place-items:center;box-shadow:0 1px 3px #000b}
+.marker::after{content:'';position:absolute;left:50%;bottom:-4px;transform:translateX(-50%);border:4px solid transparent;border-top-color:var(--accent);border-bottom:0}
+.hud .info{min-height:1.55em;padding-top:.29em;flex-wrap:wrap;row-gap:0}
+.hud small,.hud .foot{color:#c4cede;font-size:.9em}.hud .foot{font-variant-numeric:tabular-nums;flex-wrap:wrap;row-gap:.1em}
+.hud .warn{height:2px;margin-top:-2px;position:relative}.warn div{height:100%;background:#ff765c}
+.prompt{font-weight:bold;color:var(--lime)}.prompt:empty{display:none}
+#clock{grid-column:2;grid-row:1;text-align:center;align-self:center;font-variant-numeric:tabular-nums}
+#time{display:block;font:800 clamp(18px,2.4vw,36px)/1 monospace;letter-spacing:-.05em}
+#objective,#gravity{display:block;font-size:.82em;white-space:nowrap}#objective{color:var(--lime);font-weight:bold;margin:.25em 0}#gravity{color:#c4cede}
+#play-map{color:#d7e5fd;text-decoration:underline;text-underline-offset:.2em;font-size:.78em;padding:.2em .5em}
+#map-bar{display:flex;align-items:center;justify-content:space-between;gap:.6em 1.4em;flex-wrap:wrap;padding:.65em max(2vw,.7em);background:#0b1220;border-bottom:1px solid #53633f}
+#map-bar h2{color:var(--lime);font-size:clamp(16px,1.8vw,25px);margin:0}#map-place{font-size:.92em;color:#d4dfef}
+#map-legend{display:flex;flex-wrap:wrap;gap:.5em 1em;color:#e8effb;font-size:.9em}#map-legend span{white-space:nowrap}
+#map-legend b{font-weight:bold;color:var(--lime)}#map-legend .p1{color:var(--ice)}#map-legend .p2{color:var(--peach)}#map-legend .patrol{color:#ff826e}
+#close-map{border:1px solid #607188;border-radius:4px;padding:.55em .85em;font-weight:700}
+.map-item,.map-exit{position:absolute;transform:translate(-50%,-50%);color:var(--lime);font-size:15px;text-shadow:0 1px 3px #000,1px 0 2px #000}
+.map-exit{background:#131b23;color:var(--lime);border:1px solid #bdd765;border-radius:3px;padding:.14em .45em;font:bold 12px monospace}
 @media(max-height:650px){body{font-size:12px}#panel{padding-top:1vh;padding-bottom:7vh}.legend{margin-top:.7em}#desc{margin:.65em 0}#tips{margin-top:.8em}footer{bottom:2vh}h1{font-size:11vh}#help{overflow:auto;justify-content:flex-start}}
-@media(max-aspect-ratio:1/1){#controls{width:87vw}footer span:last-child{display:none}#panel{background:#040919ac}.hud{font-size:2vw}}
+@media(max-aspect-ratio:1/1){#controls{width:87vw}footer span:last-child{display:none}#panel{background:#040919ac}}
+@media(max-width:620px){#hud{gap:.65em;padding:.6em}#clock{font-size:11px}.hud header,.hud .info,.hud .foot{gap:.35em}.hud .foot,.hud .info{align-content:start}.hud .foot span{white-space:nowrap}}
+@media(max-width:620px){#map-legend{order:1;width:100%;gap:.3em .85em}}
 </style>
 <body>
-<canvas id="screen"></canvas>
-<section id="hud" hidden><div id="clock"></div></section>
+<section id="hud" aria-label="Стан раунду" hidden><div id="clock"><time id="time"></time><span id="objective"></span><span id="gravity"></span><button id="play-map">Мапа · Tab / View</button></div></section>
+<section id="map-bar" aria-labelledby="map-title" hidden>
+<div><h2 id="map-title">Тактична мапа</h2><span id="map-place"></span></div>
+<div id="map-legend"><span><b class="p1">1</b> Migill</span><span><b class="p2">2</b> Sproot</span><span><b>◆</b> Модуль</span><span><b class="patrol">◯</b> Патруль</span></div>
+<button id="close-map">Назад · Tab / View</button></section>
+<div id="stage"><canvas id="screen" aria-label="Ігрове поле BASA"></canvas><div id="landmarks" aria-hidden="true" hidden></div><div id="markers" aria-hidden="true" hidden></div></div>
 <main id="panel">
 <div class="tag" id="tag">Локальний стелс • 2 гравці</div>
 <h1>BASA</h1>
@@ -57,23 +75,22 @@ table{width:100%;border-collapse:collapse;text-align:left}th,td{border-bottom:1p
 </div>
 <p id="desc"></p>
 <button id="go"><span>Почати гру</span><span>A / ENTER &nbsp; ↗</span></button>
-<div id="tips"><button id="guide">ⓘ &nbsp;Керування • X / H</button><button id="quality">Якість • Авто</button><button id="home" hidden>Меню • Y</button></div>
+<div id="tips"><button id="open-map">Мапа · Tab / View</button><button id="guide">ⓘ &nbsp;Керування • X / H</button><button id="quality">Якість • Авто</button><button id="home" hidden>Меню • Y</button></div>
 </div>
 <footer><span id="one"></span><span id="two"></span><span>◀ ▶ &nbsp; Режим &nbsp; · &nbsp; ▲ ▼ &nbsp; Локація</span></footer>
 </main>
 <section id="help" hidden><article>
 <div class="tag">BASA &nbsp; / &nbsp; 01 + 02</div><h2>Як грати</h2>
-<p>Натисніть по кнопці на кожному геймпаді, щоб приєднатися. Можна поєднувати геймпад і клавіатуру. У меню хрестовина змінює режим і локацію, A починає гру, X відкриває підказки.</p>
+<p>Натисніть по кнопці спершу на геймпаді Migill (1), потім Sproot (2). Можна грати й на одній клавіатурі. Хрестовина змінює режим і локацію, A починає гру, X відкриває підказки. Рухайтеся у напрямку на екрані. На тактичній мапі видно обох героїв, модулі та вихід. Поки мапу відкрито, раунд призупинено.</p>
 <table><tr><th>Дія</th><th>Геймпад</th><th>Migill</th><th>Sproot</th></tr>
 <tr><td>Рух</td><td>Лівий стік</td><td>W A S D</td><td>Стрілки</td></tr>
-<tr><td>Погляд</td><td>Правий стік</td><td>Q / E</td><td>, / .</td></tr>
 <tr><td>Модуль, схованка, вихід</td><td>X / □</td><td>F</td><td>J</td></tr>
 <tr><td>Дим</td><td>B / ○</td><td>G</td><td>K</td></tr>
 <tr><td>Оглушення</td><td>Y / △</td><td>R</td><td>L</td></tr>
 <tr><td>Стрибок</td><td>A / ×</td><td>Пробіл</td><td>M</td></tr>
-<tr><td>Камера</td><td>R3</td><td>C</td><td>N</td></tr>
+<tr><td>Відкрити або закрити мапу</td><td>View / Select</td><td colspan="2">Tab</td></tr>
 <tr><td>Пауза</td><td>Start</td><td colspan="2">Esc</td></tr></table>
-<p>На мапі жовті ромби позначають модулі, блакитні квадрати — схованки, червоні точки — патрулі. Якщо шкала уваги заповниться, повернешся на старт зі знахідками. Ховайся за контейнерами або всередині схованок. Дим триває 4 с. Оглушення працює лише поблизу самотньої цілі.</p>
+<p>Шукай жовто-зелені модулі біля контейнерів і вихід у світних воротах. Схованки мають блакитні смуги, патрулі — червоне кільце. Якщо шкала уваги заповниться, повернешся на старт зі знахідками. Дим триває 4 с. Оглушення працює лише поблизу самотньої цілі.</p>
 <p>На станції під час слабкої гравітації можна перестрибувати вантаж. У кооперації дістаньтесь виходу вдвох. Через 3 хв у дуелі перемагає той, хто зібрав більше модулів. За рівності — нічия.</p>
 <button id="back">← Назад &nbsp; B / Esc</button></article></section>
 <!--GAME-->

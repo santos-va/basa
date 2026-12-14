@@ -15,10 +15,13 @@ void collect(Round& r,int who,int item){
 }
 int main(){
     Round r;
-    Pad walk[2]={{0,-1,0,0,0},{1,0,1,0,Camera}};
+    Pad walk[2]={{0,-1,0},{1,0,0}};
     for(int t=0;t<70;t++)r.step(walk);
-    assert(r.p[0].z<11 && r.p[0].yaw==0 && !r.p[0].third && r.p[1].third && r.p[1].yaw>2);
-    r=Round{};
+    assert(r.p[0].z<11 && r.p[0].x==-1.25f && r.p[0].facingZ==-1);
+    assert(r.p[1].x>6 && r.p[1].z==16 && r.p[1].facingX==1);
+    step(r);
+    assert(r.p[1].facingX==1 && r.p[1].facingZ==0);
+    r=Round{};r.station=true;
     for(int t=0;t<350;t++)step(r,Jump);
     assert(r.p[0].y==0);
     r.tick=500;step(r);step(r,Jump);
@@ -70,7 +73,7 @@ int main(){
         for(int t=0;t<3600;t++){
             Pad inputs[2]{};
             for(auto& k:inputs){
-                k.x=(next()&1)?1:-1;k.z=-1;k.turn=float((next()>>16)%101)/50-1;
+                k.x=(next()&1)?1:-1;k.z=float((next()>>16)%101)/50-1;
                 k.keys=(next()%37==0)?Jump:(next()%101==0)?Smoke:0;
             }
             const auto start=Clock::now();r.step(inputs);

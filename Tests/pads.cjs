@@ -1,7 +1,7 @@
-// Scripted Chromium test of the single-file build with two virtual standard pads.
+// Play the single-file build with two virtual standard pads, then two keyboard layouts.
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
-const fs=require('node:fs');
+const {pathToFileURL}=require('node:url');
 (async()=>{
     const browser=await chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',
         args:['--enable-unsafe-swiftshader','--use-angle=swiftshader']});
@@ -10,7 +10,7 @@ const fs=require('node:fs');
         const errors=[];
         page.on('pageerror',e=>errors.push(String(e)));
         page.on('console',m=>{if(m.type()==='error')errors.push(m.text());});
-        await page.evaluate(()=>{
+        await page.addInitScript(()=>{
             let cb,now=0;
             window.requestAnimationFrame=f=>cb=f;
             let devices=[];
@@ -21,42 +21,110 @@ const fs=require('node:fs');
                     axes:data.slice(1),buttons:Array.from({length:16},(_,j)=>({pressed:j===data[0]}))
                 }]);
                 cb(now+=ms);
+                const stage=document.querySelector('#screen').getBoundingClientRect();
+                const markers=Array.from(document.querySelectorAll('#markers .marker'),el=>{
+                    const rect=el.getBoundingClientRect();
+                    return {x:(rect.left+rect.right)/2,y:(rect.top+rect.bottom)/2,
+                        visible:rect.width>0 && rect.height>0 && rect.left>=stage.left && rect.right<=stage.right &&
+                            rect.top>=stage.top && rect.bottom<=stage.bottom && el.checkVisibility({opacityProperty:true,visibilityProperty:true})};
+                });
+                const mapOpen=document.querySelector('#map-bar')?.hidden===false;
                 return {title:document.querySelector('h1').textContent,
                     labels:document.querySelector('footer').innerText,
-                    playing:document.querySelector('#panel').hidden,
+                    playing:document.querySelector('#panel').hidden && !mapOpen,markers,mapOpen,
+                    time:document.querySelector('#time').textContent,
                     controls:[...document.querySelectorAll('.foot')].map(e=>e.innerText),
                     prompts:[...document.querySelectorAll('.prompt')].map(e=>e.textContent),
-                    selected:[...document.querySelectorAll('.active')].map(e=>e.id)};
+                    selected:[...document.querySelectorAll('#choices .active')].map(e=>e.id)};
             };
         });
-        await page.setContent(fs.readFileSync('Basa.html','utf8'));
+        await page.goto(pathToFileURL('Basa.html').href);
         const tick=(a=[],b=[],ms=34)=>page.evaluate(args=>window.tick(...args),[a,b,ms]);
         const snap=async name=>{if(process.env.CAPTURE)await page.screenshot({path:process.env.CAPTURE+'/'+name+'.png'});};
+        const visiblePair=m=>{
+            assert(m.playing,'Expected a running round');
+            assert.equal(m.markers.length,2,'Each player needs a world marker');
+            assert(m.markers.every(p=>p.visible),'Both markers must fit in the active play area');
+        };
         let m=await tick([0],[0]);
-        assert(!m.playing && m.labels.includes('ГЕЙМПАД 1') && m.labels.includes('ГЕЙМПАД 2'));
-        assert(m.labels.includes('MIGILL') && m.labels.includes('SPROOT'));
+        assert(!m.playing && /Геймпад 1/i.test(m.labels) && /Геймпад 2/i.test(m.labels));
+        assert(/Migill/i.test(m.labels) && /Sproot/i.test(m.labels));
+        assert.deepEqual(m.selected,['coop','yard']);
         await snap('lobby');
         await tick();
-        assert.deepEqual((await tick([],[15])).selected,['duel','orbit']);
-        assert.deepEqual((await tick([13])).selected,['duel','yard']);
-        await snap('courtyard');
+        assert.deepEqual((await tick([],[15])).selected,['duel','yard']);
+        assert.deepEqual((await tick([13])).selected,['duel','orbit']);
         await tick();
-        assert.deepEqual((await tick([12])).selected,['duel','orbit']);
+        assert.deepEqual((await tick([12])).selected,['duel','yard']);
+        await page.keyboard.press('Tab');
+        assert((await tick()).mapOpen,'Tab opens the tactical map from the lobby');
+        await page.keyboard.press('Tab');
+        m=await tick();
+        assert(!m.mapOpen && !m.playing && m.title==='BASA');
+        assert.deepEqual(m.selected,['duel','yard'],'Closing the map preserves lobby choices');
         assert((await tick([],[0])).playing);
-        await tick();
-        await snap('split');
-        m=await tick([1,-1,0,0,0],[11,1,0,0,0],150);
+        const start=await tick();
+        visiblePair(start);
+        await snap('yard');
+        const map=await tick([],[8],0);
+        assert(map.mapOpen,'Either controller can open the tactical map');
+        assert.equal(await page.locator('#landmarks .map-item:visible').count(),5);
+        assert(await page.locator('#landmarks .map-exit').isVisible());
+        await snap('tactical-map');
+        for(let i=0;i<8;i++)m=await tick([-1,-1,0],[-1,1,0],200);
+        assert(m.mapOpen && m.markers.every(p=>p.visible));
+        assert.deepEqual(m.markers,map.markers,'Map must freeze both heroes while their sticks are held');
+        m=await tick([8],[],0);
+        visiblePair(m);
+        assert.equal(m.time,start.time,'Round clock must be frozen across the map');
+        assert.deepEqual(m.markers,start.markers,'Closing the map must restore the live view at the same positions');
+        m=await tick([1,-1,0,0,0],[-1,1,0,0,0],150);
+        visiblePair(m);
+        assert(m.markers[0].x<start.markers[0].x-1 && m.markers[1].x>start.markers[1].x+1,
+            'Opposite sticks must move different heroes apart on screen');
         assert(m.controls[0].includes('12')&&!m.controls[1].includes('12'));
         assert(m.prompts.every(t=>t.includes('Сховатися')));
         await tick([2],[2]);
         m=await tick();assert(m.prompts.every(t=>t.includes('Вийти зі схованки')));
+        visiblePair(m);
+        await snap('lockers');
         await tick([2],[2]);await tick();
         m=await tick(null,[]);assert(!m.playing&&m.title==='Пауза');
+        assert((await tick(null,[8])).mapOpen,'The map opens from pause');
+        await page.keyboard.press('Escape');
+        m=await tick(null,[]);
+        assert(!m.mapOpen && !m.playing && m.title==='Пауза','Closing the map must return to pause');
         m=await tick([0],[]);assert(!m.playing);
         await tick();assert((await tick([9],[])).playing);
         await tick();assert(!(await tick([],[9])).playing);
         assert.equal((await tick([3])).title,'BASA');
+
+        // With both pads removed in the lobby, the same two slots accept WASD and arrows.
+        m=await tick(null,null);
+        assert(m.labels.includes('WASD') && /Стрілки/i.test(m.labels));
+        await page.keyboard.press('ArrowRight');
+        await page.keyboard.press('ArrowUp');
+        assert.deepEqual((await tick(null,null)).selected,['coop','orbit']);
+        await page.keyboard.press('Enter');
+        const standing=await tick(null,null);
+        await page.keyboard.down('w');
+        await page.keyboard.down('ArrowDown');
+        m=await tick(null,null,150);
+        await page.keyboard.up('w');
+        await page.keyboard.up('ArrowDown');
+        visiblePair(m);
+        assert(m.markers[0].y<standing.markers[0].y-1 && m.markers[1].y>standing.markers[1].y+1,
+            'W and down arrow must move different heroes in opposite screen directions');
+        await snap('orbit');
+        await page.locator('#play-map').click({force:true});
+        assert((await tick(null,null)).mapOpen,'The in-game HUD button opens the map');
+        await page.locator('#close-map').click({force:true});
+        visiblePair(await tick(null,null));
+        await page.keyboard.press('Escape');
+        assert.equal((await tick(null,null)).title,'Пауза');
+        await page.keyboard.press('Enter');
+        visiblePair(await tick(null,null));
         assert.deepEqual(errors,[]);
-        console.log('PASS: independent pads 1 + 5, join, both menus, action, smoke, disconnect, resume, pause, home');
+        console.log('PASS: shared yard duel with pads 1 + 5, movement, both lockers, smoke, reconnect, pause, home, tactical map freeze/return; orbit co-op with WASD + arrows');
     }finally{await browser.close();}
 })().catch(err=>{console.error(err);process.exitCode=1;});

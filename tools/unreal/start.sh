@@ -1,19 +1,40 @@
 #!/usr/bin/env bash
-# Linux UE 5.6 Development build and optional editor-side art import.
+# Linux Development build and optional editor-side art import.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-: "${UE_ROOT:?Set UE_ROOT to the directory containing Engine}"
-root=$(realpath "$UE_ROOT")
+project="$PWD/Basa.uproject"
+root=$(python3 - "$project" <<'PY'
+import configparser
+import json
+import os
+from pathlib import Path
+import sys
+
+expected = json.loads(Path(sys.argv[1]).read_text())['EngineAssociation']
+if os.environ.get('UE_ROOT'):
+    candidates = [os.environ['UE_ROOT']]
+else:
+    config = configparser.ConfigParser(interpolation=None)
+    config_dir = Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config'))
+    config.read(config_dir / 'Epic/UnrealEngine/Install.ini')
+    candidates = config['Installations'].values() if config.has_section('Installations') else []
+for candidate in candidates:
+    engine = Path(candidate).expanduser().resolve() / 'Engine'
+    try:
+        version = json.loads((engine / 'Build/Build.version').read_text())
+        series = f"{version['MajorVersion']}.{version['MinorVersion']}"
+    except (OSError, ValueError, KeyError):
+        continue
+    if (series == expected and os.access(engine / 'Binaries/Linux/UnrealEditor', os.X_OK)
+            and (engine / 'Build/BatchFiles/Linux/Build.sh').is_file()):
+        print(engine.parent)
+        break
+else:
+    sys.exit(f'Set UE_ROOT to the Linux Unreal Engine {expected}.x directory containing Engine.')
+PY
+)
 editor="$root/Engine/Binaries/Linux/UnrealEditor"
 build="$root/Engine/Build/BatchFiles/Linux/Build.sh"
-project="$PWD/Basa.uproject"
-test -x "$editor" && test -f "$build" || { echo "Missing Linux editor or Build.sh in $root" >&2; exit 1; }
-python3 - "$root/Engine/Build/Build.version" <<'PY'
-import sys,json
-v=json.load(open(sys.argv[1]))
-if (v['MajorVersion'],v['MinorVersion']) != (5,6):
-    raise SystemExit('Configured for UE 5.6. Retarget the .uproject and Target.cs files for another version.')
-PY
 bash "$build" BasaEditor Linux Development -Project="$project" -WaitMutex
 if [[ ${1:-} == --build-only ]]; then exit 0; fi
 if [[ ${1:-} != --basic ]]; then

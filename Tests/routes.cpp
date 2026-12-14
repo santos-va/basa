@@ -9,7 +9,7 @@ void go(Round& r,int i,Point to,int key=0){
     int n=0;
     while(dist(a.x,a.z,to.x,to.z)>.01){
         float x=to.x-a.x,z=to.z-a.z,s=std::sqrt(x*x+z*z);
-        Pad v[2]{};v[i]={x/s,z/s,0,0,(r.target(i)>=0)?Stun:(a.alert>.74 && !a.smoke)?Smoke:0};r.step(v);
+        Pad v[2]{};v[i]={x/s,z/s,(r.target(i)>=0)?Stun:(a.alert>.74 && !a.smoke)?Smoke:0};r.step(v);
         ++n;
         assert(n<500 && !r.result && a.shield<2.95f);
     }
