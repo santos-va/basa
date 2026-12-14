@@ -13,6 +13,7 @@ from pathlib import Path
 import base64,sys
 build,deps=map(Path,sys.argv[1:])
 script=(build/'game.js').read_text().replace('__ROUND__',base64.b64encode((build/'round.wasm').read_bytes()).decode())
+script='\n'.join(line.rstrip(' \t') for line in script.split('\n'))
 license=(deps/'three/LICENSE').read_text()
 Path('../Basa.html').write_text(Path('index.html').read_text().replace('<!--GAME-->','<!--'+license+'-->\n<script>'+script.replace('</script','<\\/script')+'</script>'))
 PY

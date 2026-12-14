@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>basa · Звук двору</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101315;color:#f7f5ea;font:16px/1.5 system-ui,sans-serif}
+main{width:min(1120px,94%);margin:3vh auto}header,.row,.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{margin-bottom:20px;border-bottom:1px solid #393f40;padding-bottom:14px}b{color:#d7ff70}header strong{font:italic 900 36px/1 system-ui;letter-spacing:-2px}
+small,.mono{font:13px/1.5 ui-monospace,monospace;color:#acb8b8}.grid{display:grid;grid-template-columns:32% auto;gap:22px}
+section,aside{min-width:0}section{border-radius:18px;background:#1a2023;padding:clamp(16px,3vw,32px)}
+button,select{cursor:pointer;color:inherit;background:#262d30;border:1px solid transparent;border-radius:10px;font:inherit;padding:9px 13px}select{font-size:14px;max-width:100%}
+button:hover,select:hover{border-color:#9caca0}button[aria-pressed=true],#play{background:#d7ff70;color:#17220c}
+nav button{display:flex;align-items:center;text-align:left;width:100%;margin:5px 0;gap:10px;font-size:15px}
+nav span{flex:1}nav i{font:12px monospace;opacity:.76}h1{font-size:clamp(25px,3vw,40px);margin:10px 0 6px;line-height:1.15;letter-spacing:-1px}
+p{margin:10px 0 16px}#tags{color:#95d8cf}canvas{width:100%;height:100px;display:block;border-radius:8px;cursor:pointer;background:#121719}
+input{accent-color:#d7ff70;max-width:100%}#pos{width:100%;margin:6px 0 12px}.ctrl{padding:15px 0;border-top:1px solid #374246;margin-top:16px}
+#pulse{display:inline-block;background:#d7ff70;width:12px;height:12px;border-radius:50%;margin-right:8px}
+.meter{height:8px;border-radius:5px;background:#323d40;margin:6px 0 14px;overflow:hidden}#meter{height:100%;background:#ff986e;width:0}
+#motion{border-left:2px solid #d7ff70;padding-left:14px;font-size:15px;color:#d0d9d5}footer{margin-top:14px;color:#a6b0b0;font-size:13px}
+@media(max-width:770px){.grid{grid-template-columns:1fr}nav{max-height:160px;overflow:auto}main{margin:12px auto}.grid{gap:12px}}
+</style></head>
+<body><main>
+<header><strong>basa<span style="color:#d7ff70">.</span></strong><span>Звук двору &nbsp; / &nbsp; 09 бітів</span><small>СТЕРЕО · 44,1 кГц</small></header>
+<div class="grid">
+<aside><div class="row"><select id="zone" aria-label="Зона"><option value="">Усі зони</option></select>
+<select id="mood" aria-label="Настрій"><option value="">Усі настрої</option></select></div><nav id="list"></nav></aside>
+<section>
+<div class="top"><small id="artist"></small><span><span id="pulse"></span><b id="bpm"></b></span></div>
+<h1 id="title">Бібліотека бітів</h1><div id="tags"></div><p id="listen"></p>
+<canvas id="wave" width="1200" height="180" aria-label="Рівень звуку і низьких частот"></canvas>
+<input type="range" min="0" max="1" value="0" step=".01" id="pos" aria-label="Позиція">
+<div class="row"><button id="play">Слухати</button><button id="demo">Фрагмент</button><button id="peak">Пік баса</button><span class="mono" id="time">0:00</span></div>
+<div class="row ctrl"><label>Простір <select id="space"><option value="dry">Оригінал</option><option value="yard" selected>Двір</option><option value="room">Кімната</option><option value="door">За дверима</option></select></label>
+<label>Саб <input type="range" id="sub" min="-12" max="9" value="0" step="1"><output id="db">0 дБ</output></label></div>
+<div class="row"><small>Вібрація · 30–85 Гц</small><small id="balance"></small></div>
+<div class="meter"><div id="meter"></div></div>
+<p id="motion"></p><small id="stats"></small>
+</section></div>
+<footer>Світлі лінії показують повний сигнал, помаранчеві — бас. Рух індикатора відображає темп тіла. Обробка простору й пороги місії демонстраційні. Гучність вирівняна для порівняння.</footer>
+</main><script src="player.js"></script></body></html>

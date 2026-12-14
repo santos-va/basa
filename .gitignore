@@ -40,3 +40,6 @@ LocalAssets/
 !/Art/Generated/SM_Locker.fbx
 !/Art/Generated/SM_Migill.fbx
 !/Art/Generated/SM_Sproot.fbx
+
+# Offline music player assembled from audio/tracks
+/basa-player.html
