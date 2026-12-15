@@ -91,3 +91,7 @@ All ten C++17 fixtures in Tests passed with warnings treated as errors. They exe
 The Linux Development package was played on a private 1280 × 720 display with keyboard controls. Searching the first spot awarded one raw bud. At the grinder, D+W jammed with 0% progress. D+S advanced the grinder to 36%, and continued opposite rotations completed it. Inventory finished at zero raw and two ground portions. The test did not measure vibration at a physical controller.
 
 An isolated SDL disk recording of the packaged mix measured digital silence during idle menu and settled pause. Menu navigation peaked at −19.4 dBFS and returned to silence. Three courtyard windows measured −35.7 to −36.8 dBFS RMS. Headphone balance and physical DualSense feel remain hands-on checks.
+
+## Розширений звуковий пак двору
+
+Результати попередньої Linux-збірки вище стосуються попередньої версії звуку. Для плейлиста з дев’яти треків і трьох зон натовпу додано [тест симуляції](../Tests/yard_audio.cpp) та [перевірку файлів і покриття подій](../Tests/yard_audio.py). Обидві перевірки пройшли локально на Mac. Повну збірку UE 5.8 і [контрольний прохід двору](../Source/Basa/YardAudio.md) потрібно виконати на Ubuntu.

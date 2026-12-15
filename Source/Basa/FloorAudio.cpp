@@ -2,6 +2,7 @@
 #include "Camera/CameraActor.h"
 #include "Components/AudioComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "Engine/World.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "Sound/SoundAttenuation.h"
 #include "Misc/FileHelper.h"
@@ -41,7 +42,7 @@ const TArray<uint8>& ABasaGameMode::YardClip(FName Name)
 }
 
 void ABasaGameMode::StartYardClip(TObjectPtr<UAudioComponent>& Voice,FName Name,FVector Location,
-                                   float Reach,float Gain,int32 Offset,bool bLoop)
+                                   float Reach,float Gain,int32 Offset,bool bLoop,bool bMusic)
 {
     const auto& Data=YardClip(Name);
     Release(Voice);
@@ -52,7 +53,10 @@ void ABasaGameMode::StartYardClip(TObjectPtr<UAudioComponent>& Voice,FName Name,
     Wave->NumChannels=1;
     Wave->Duration=bLoop ? INDEFINITELY_LOOPING_DURATION : Count/float(BytesPerSecond);
     Wave->VirtualizationMode=EVirtualizationMode::PlayWhenSilent;
-    Wave->QueueAudio(Data.GetData()+Offset,Count);
+    // Keep at most a short window of the active song in the audio thread's queue.
+    const int32 Initial=bMusic ? FMath::Min(Count,BytesPerSecond) : Count;
+    Wave->QueueAudio(Data.GetData()+Offset,Initial);
+    if(bMusic) QueuedMusicBytes=Offset+Initial;
     Voice=NewObject<UAudioComponent>(this);
     Voice->bAutoActivate=false;
     Voice->bAutoDestroy=false;
@@ -73,6 +77,22 @@ void ABasaGameMode::StartYardClip(TObjectPtr<UAudioComponent>& Voice,FName Name,
     if (!bLoop) Voice->StopDelayed(Wave->Duration);
 }
 
+void ABasaGameMode::PlayYardHit(const basa::YardHit& Hit)
+{
+    const FName Group(UTF8_TO_TCHAR(Hit.group));
+    int32& Previous=LastYardTake.FindOrAdd(Group);
+    int32 Choice=Hit.first+FMath::RandHelper(Hit.count);
+    if(Choice==Previous && Hit.count>1)
+        Choice=Hit.first+(Choice-Hit.first+1)%Hit.count;
+    Previous=Choice;
+    const FName Name(*FString::Printf(TEXT("%s_%02d"),*Group.ToString(),Choice));
+    YardImpacts.SetNum(basa::YardVoiceLimit);
+    auto& Voice=YardImpacts[NextImpact];
+    NextImpact=(NextImpact+1)%basa::YardVoiceLimit;
+    StartYardClip(Voice,Name,WorldPosition(Hit.at.x,Hit.at.z,Hit.height),1850.f,
+                  Hit.gain*basa::YardEffectsGain);
+}
+
 void ABasaGameMode::PlayMenuClick(bool bConfirm)
 {
     StartYardClip(MenuAudio,bConfirm ? TEXT("menu-accept") : TEXT("menu-move"),
@@ -82,7 +102,9 @@ void ABasaGameMode::PlayMenuClick(bool bConfirm)
 void ABasaGameMode::StopYardAudio()
 {
     Release(FloorAudio);
-    Release(CrowdAudio);
+    for(auto& Voice : CrowdAudio) Release(Voice);
+    for(auto& Voice : YardImpacts) Release(Voice);
+    CurrentBeat=INDEX_NONE;
     Release(GrindAudio);
     FloorAudioSlot=INDEX_NONE;
     LastFloorAudioTick=-1;
@@ -108,7 +130,13 @@ void ABasaGameMode::SyncFloorAudio()
     // Both players share the elevated camera; put their common ears at ground level.
     const auto& A=Game.p[0];
     const auto& B=Game.p[1];
-    const FVector Ears=WorldPosition((A.x+B.x)*.5f,(A.z+B.z)*.5f,1.55f);
+    // Follow the moving player during solo exploration, then blend to shared listening.
+    const float Weight=HasWalked[0]==HasWalked[1] ? .5f : (HasWalked[0] ? 0.f : 1.f);
+    const float Delta=GetWorld()->GetDeltaSeconds();
+    const float Blend=bYardListener ? FMath::Min(1.f,Delta*10.f) : 1.f;
+    EarPosition.x+=Blend*(A.x+(B.x-A.x)*Weight-EarPosition.x);
+    EarPosition.z+=Blend*(A.z+(B.z-A.z)*Weight-EarPosition.z);
+    const FVector Ears=WorldPosition(EarPosition.x,EarPosition.z,1.55f);
     const auto Yaw=PlayView.IsValid() ? PlayView->GetActorRotation().Yaw : 0.f;
     for (auto& Pad : Pads) if (Pad.IsValid()) Pad->SetAudioListenerOverride(nullptr,Ears,FRotator(0,Yaw,0));
     bYardListener=true;
@@ -128,27 +156,74 @@ void ABasaGameMode::SyncFloorAudio()
         }
         LastGrindPulse[I]=Task.grindPulse;
     }
-    const FName Crowd=TEXT("yard-crowd");
-    if (!CrowdAudio && !YardClip(Crowd).IsEmpty())
-        StartYardClip(CrowdAudio,Crowd,WorldPosition(4.25f,14.4f,1.3f),2600,.26f,0,true);
-    Refill(CrowdAudio,YardClip(Crowd));
+    // Separate attenuated voices at the three guest gathering points.
+    static const FName Guests[]={TEXT("guests-0"),TEXT("guests-1"),TEXT("guests-2")};
+    static constexpr basa::Point Spots[]={{4.6f,11.9f},{-7.8f,.7f},{6.5f,-10.f}};
+    CrowdAudio.SetNum(3);
+    for(int32 I=0;I<3;++I)
+    {
+        auto& Voice=CrowdAudio[I];
+        const auto& Clip=YardClip(Guests[I]);
+        if(Clip.IsEmpty()) continue;
+        const auto Path=basa::yardPath(Game,EarPosition,Spots[I]);
+        const float Volume=basa::YardCrowdGain*Path.gain;
+        if(!Voice)
+        {
+            const int32 Offset=int32((int64(Game.tick)*BytesPerTick)%Clip.Num());
+            StartYardClip(Voice,Guests[I],WorldPosition(Spots[I].x,Spots[I].z,1.45f),
+                          1450.f,Volume,Offset,true);
+            if(Voice) Voice->SetLowPassFilterEnabled(true);
+        }
+        if(!Voice) continue;
+        Voice->SetLowPassFilterFrequency(Path.cutoff);
+        Voice->SetVolumeMultiplier(Volume);
+        Refill(Voice,Clip);
+    }
+
     const bool Mission=Slot!=INDEX_NONE;
-    const FName Score=Mission ? TEXT("floor") : TEXT("cabinet");
+    const int32 Beat=Mission ? 0 : Radio.current().id;
+    if(!Mission && Beat!=CurrentBeat)
+    {
+        const FName Next(*FString::Printf(TEXT("beat-%d"),Beat));
+        if(CachedBeat!=Next)
+        {
+            if(!CachedBeat.IsNone()) YardClips.Remove(CachedBeat);
+            CachedBeat=Next;
+        }
+    }
+    const FName Score=Mission ? FName(TEXT("floor")) : CachedBeat;
     const auto& Pcm=YardClip(Score);
-    const int32 Tick=Mission ? Street.tasks[Slot].ticks : Game.tick;
+    const int32 Tick=Mission ? Street.tasks[Slot].ticks : Radio.elapsed;
     const double Now=FPlatformTime::Seconds();
     const double Drift=(Now-FloorAudioStartTime)-(Tick-FloorAudioStartTick)/double(basa::Rate);
-    if (!Pcm.IsEmpty() && (!FloorAudio || Slot!=FloorAudioSlot || Tick<LastFloorAudioTick ||
-                           (Mission && FMath::Abs(Drift)>=.12)))
+    const auto Path=basa::yardPath(Game,EarPosition,basa::YardSound::speaker);
+    const float TargetGain=Radio.muted ? 0.f : Path.gain;
+    MusicGain=FMath::FInterpTo(MusicGain,TargetGain,Delta,14.f);
+    MusicCutoff=FMath::FInterpTo(MusicCutoff,Path.cutoff,Delta,12.f);
+    const bool Changed=Beat!=CurrentBeat || Slot!=FloorAudioSlot || Tick<LastFloorAudioTick;
+    if(Changed || (!Pcm.IsEmpty() && (!FloorAudio || FMath::Abs(Drift)>.12)))
     {
-        const int64 Elapsed=int64(Tick)*BytesPerTick;
-        const int32 Offset=Mission ? FMath::Min<int64>(Elapsed,Pcm.Num()) : Elapsed%Pcm.Num();
-        // This position is the large cabinet model beside the deck in BuildSoundDeck().
-        StartYardClip(FloorAudio,Score,WorldPosition(.30f,10.30f,.65f),2700,Mission?.87f:.60f,Offset,!Mission);
+        const int32 Offset=Tick*BytesPerTick;
+        const auto At=basa::YardSound::speaker;
+        StartYardClip(FloorAudio,Score,WorldPosition(At.x,At.z,.65f),3100,MusicGain,Offset,false,true);
+        if(FloorAudio) FloorAudio->SetLowPassFilterEnabled(true);
+        CurrentBeat=Beat;
         FloorAudioSlot=Slot;
         FloorAudioStartTick=Tick;
         FloorAudioStartTime=Now;
+        UE_LOG(LogTemp,Display,TEXT("BASA yard cue=%s tick=%d bytes=%d"),*Score.ToString(),Tick,Pcm.Num());
     }
-    if (!Mission) Refill(FloorAudio,Pcm);
+    if(FloorAudio)
+    {
+        FloorAudio->SetLowPassFilterFrequency(MusicCutoff);
+        FloorAudio->SetVolumeMultiplier(MusicGain);
+        auto* Wave=Cast<USoundWaveProcedural>(FloorAudio->Sound);
+        if(Wave && QueuedMusicBytes<Pcm.Num() && Wave->GetAvailableAudioByteCount()<BytesPerSecond/2)
+        {
+            const int32 Size=FMath::Min(Pcm.Num()-QueuedMusicBytes,BytesPerSecond/2);
+            Wave->QueueAudio(Pcm.GetData()+QueuedMusicBytes,Size);
+            QueuedMusicBytes+=Size;
+        }
+    }
     LastFloorAudioTick=Tick;
 }

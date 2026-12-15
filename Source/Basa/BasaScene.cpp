@@ -90,6 +90,7 @@ void ABasaGameMode::BuildRoom()
     DoorWasOpen.Reset();
     DoorCaptureTick = DoorCaptureSlot = INDEX_NONE;
     for (bool& Moved : HasWalked) Moved=false;
+    YardEvents=basa::YardSound{};
     Accumulator=0;
     Pending[0]=Pending[1]=0;
     Game.socialYard=!Game.station;

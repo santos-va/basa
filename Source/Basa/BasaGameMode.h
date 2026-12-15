@@ -7,6 +7,7 @@
 #include "StreetHapticCues.h"
 #include "DoorHapticOutput.h"
 #include "SprootSecondaryMotion.h"
+#include "YardSound.h"
 #include "BasaGameMode.generated.h"
 
 class ACameraActor;
@@ -109,12 +110,24 @@ private:
     void PlayMenuClick(bool bConfirm=false);
     const TArray<uint8>& YardClip(FName Name);
     void StartYardClip(TObjectPtr<UAudioComponent>& Voice, FName Name, FVector Location,
-                       float Reach, float Gain, int32 Offset=0, bool bLoop=false);
+                       float Reach, float Gain, int32 Offset=0, bool bLoop=false, bool bMusic=false);
     void BuildSoundDeck();
     TWeakObjectPtr<AStaticMeshActor> SoundTable;
     void DressStreetPiece(AStaticMeshActor* Piece, basa::StreetAction Action);
     UPROPERTY() TObjectPtr<UAudioComponent> FloorAudio;
-    UPROPERTY() TObjectPtr<UAudioComponent> CrowdAudio;
+    UPROPERTY() TArray<TObjectPtr<UAudioComponent>> CrowdAudio;
+    UPROPERTY() TArray<TObjectPtr<UAudioComponent>> YardImpacts;
+    basa::YardSound YardEvents;
+    basa::YardRadio Radio;
+    TMap<FName,int32> LastYardTake;
+    void PlayYardHit(const basa::YardHit& Hit);
+    int32 NextImpact=0;
+    int32 CurrentBeat=INDEX_NONE;
+    int32 QueuedMusicBytes=0;
+    FName CachedBeat;
+    basa::Point EarPosition{0,16};
+    float MusicCutoff=16500.f;
+    float MusicGain=1.f;
     UPROPERTY() TObjectPtr<UAudioComponent> MenuAudio;
     UPROPERTY() TObjectPtr<UAudioComponent> GrindAudio;
     TMap<FName,TArray<uint8>> YardClips;

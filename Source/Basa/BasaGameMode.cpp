@@ -17,6 +17,8 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Engine/LocalPlayer.h"
 
 namespace
@@ -79,6 +81,11 @@ void ABasaGameMode::BeginPlay()
         AddTickPrerequisiteActor(PC);
         PC->SetViewTarget(PlayView.Get());
         PC->SetInputMode(FInputModeGameOnly());
+    }
+    if (FParse::Param(FCommandLine::Get(),TEXT("BasaYard")))
+    {
+        Game.station=false;
+        Lobby=false;
     }
     FrameArena();
     BuildRoom();
@@ -377,6 +384,10 @@ void ABasaGameMode::Tick(float DeltaSeconds)
         return;
     }
     if(Suspended) return;
+    if(!Game.station) {
+        if(Tap(EKeys::F6)) Radio.next();
+        if(Tap(EKeys::F7)) Radio.muted=!Radio.muted;
+    }
     for (int32 I = 0; I < basa::Players; ++I) {
         Pending[I] |= Pressed[I]; GripPending[I]|=Grips[I].engage;
         SearchPending[I] |= Grips[I].yardSearch; OfferPending[I] |= Grips[I].yardOffer;
@@ -396,6 +407,7 @@ void ABasaGameMode::Tick(float DeltaSeconds)
         const basa::StreetAction Before[]={Street.tasks[0].action,Street.tasks[1].action};
         const int PrevPeeker=Door.peeker, PrevOwner=Door.owner, PrevStage=Door.stage;
         const bool WasLocked=Door.locked, WasOpen=Door.open;
+        const basa::Person BeforeMove[]={Game.p[0],Game.p[1]};
         Door.step(Game,Step,Grips,Street);
         if(PrevPeeker!=Door.peeker || PrevOwner!=Door.owner || PrevStage!=Door.stage ||
            WasLocked!=Door.locked || WasOpen!=Door.open)
@@ -408,6 +420,11 @@ void ABasaGameMode::Tick(float DeltaSeconds)
                 UE_LOG(LogTemp,Display,TEXT("BASA street player=%d from=%d to=%d outcome=%d tick=%d"),
                     I+1,int(Before[I]),int(Street.tasks[I].action),int(Street.tasks[I].outcome),Game.tick);
         Game.step(Step);
+        if(!Game.station && !Game.result) {
+            Radio.step();
+            YardEvents.step(Game,Door,Street,BeforeMove,Before,
+                [this](const basa::YardHit& Hit){ PlayYardHit(Hit); });
+        }
         if (FeedbackFocused)
             for (int32 Slot = 0; Slot < basa::Players; ++Slot)
                 UpdateTouchFeedback(Slot, PhysicalGrips[Slot],LastEvent[Slot]!=Street.social.players[Slot].eventSerial);
@@ -489,7 +506,8 @@ void ABasaHUD::DrawHUD()
                     Label(Controls[Row][Col], Row >= 2 ? Accent[Row - 2] : Muted,
                         X + Margin + Col * CellW, Y + (113 + 22 * Row) * Scale, CellW, 16, true);
             Label(TEXT("A / Enter   Почати раунд"), Lime, X + Margin, Y + 210 * Scale, CardW - 2 * Margin, 22, true);
-            Label(TEXT("Start / P   Пауза       Tab / View   Мапа       F3   Ескіз"), Muted, X + Margin, Y + 238 * Scale, CardW - 2 * Margin, 15, true);
+            Label(Round.station ? TEXT("Start / P   Пауза       Tab / View   Мапа       F3   Ескіз")
+                                : TEXT("P   Пауза     Tab   Мапа     F3   Ескіз     F6   Наступний біт     F7   Музика"), Muted, X + Margin, Y + 238 * Scale, CardW - 2 * Margin, 15, true);
         }
         else
         {

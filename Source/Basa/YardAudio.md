@@ -1,28 +1,30 @@
-# Courtyard and menu audio
+# Звук нічного двору в Unreal Engine 5.8
 
-The Linux game renders three independent world sounds. The large cabinet next to the deck plays a 31.15-second cycle of excerpts from +381 and +395. Starting the floor mission gives that same cabinet its 17-second mission score. The crowd loops beside the gathering at the entrance. Both sources attenuate from their world positions. The two local players share a listener at their midpoint, facing along the shared camera's yaw. Grinder impacts originate at the tool. Menu navigation and confirmation play short, non-spatial clicks.
+На ПК з Ubuntu запусти з кореня проєкту `./tools/unreal/start.sh --yard`. Для швидкої перевірки без переімпорту моделей додай `--basic`. У зібраній грі аналогічна опція — `-BasaYard`. Без параметра залишається звичайне лобі.
 
-## Entry points and state
+## Що послухати
 
-- `ABasaGameMode::PlayMenuClick(bConfirm)` plays one menu voice. False selects navigation and true selects confirmation. Repeated input replaces the previous click.
-- `SyncFloorAudio()` consumes the round and street state each frame. It detects floor ownership, round-clock discontinuities and each player's grinder contact serial. Cutting alternates two gravel transients with gain proportional to shaft speed. A jam plays a louder creak on its contact. Modal screens, station rounds and ended rounds stop world audio. Leaving a menu starts the speaker at the current simulation offset.
-- `YardClip(Name)` lazily loads a little-endian 24 kHz mono signed-16 PCM file from staged `Content/StreetCue`. A missing, empty or misaligned file logs a warning once and silences that voice. The mission score also requires its exact 17-second duration.
-- `StartYardClip` queues the selected sample range in an Unreal procedural wave and applies attenuation, gain and terminal timing. Loop refill happens on the game thread. `StopFloorAudio()` destroys the game mode's four component handles and restores the camera listener at teardown.
+1. На старті Migill стоїть на дерев’яному настилі, Sproot поруч. Пройди вперед на WASD до колонки й зверни з настилу на бруківку. Для другого героя використовуй стрілки. До першого переміщення напарника слухач слідує за активним героєм. Коли обидва рушили, слухач переходить у середину між ними.
+2. Колонка починає з +381. F6 переходить на +383, далі +387, +395, +367, +369, +385, +396 і +409. F7 приглушує до нуля тільки музику. У місії «Підлога пливе» чути її окремий монтаж, F6 змінює фонову чергу. Відлік фонового плейлиста продовжується між раундами в межах одного запуску.
+3. Біля входу, за аркою ліворуч і в дальньому кутку праворуч грають три різні групи гостей. Стінки та перешкоди приглушують високі частоти. У кімнаті частота зрізу колонки становить 4,4 кГц для відчинених дверей і 720 Гц для зачинених. Поточна механіка не дозволяє зачинити двері, коли гравець усередині. За зовнішньою стіною спрацьовує окремий фільтр 1,6 кГц.
+4. На старті праворуч підійди до замкнених дверей, натисни F або J. Відчинення, зачинення й засувка мають окремі звуки. Кроки залежать від реально пройденої відстані. У повітрі кроків немає. Для кроків поки використано тихі записи контакту каміння й дерева з наявного паку.
+5. На старті настилу натисни E за Migill. Дай предмету впасти або спробуй упіймати його біля столу, утримуючи Q. Успіх дає короткий дзвін, падіння — розбиття й окремі уламки через 150 мс. [Повне керування](../../docs/STREET.md).
+6. P і Tab мають зупинити звук двору, а повернення відновити трек із позиції симуляції. У лобі й на станції має бути тихо, окрім меню. У журналі перевір рядки `BASA yard cue=` і відсутність `BASA cue unavailable`.
 
-## Source and build
+## Як працює інтеграція
 
-| Cue | Repository recording |
-| --- | --- |
-| Cabinet | +381, +395 from the [beat catalog](../../audio/catalog.json) |
-| Crowd | crowd_01 |
-| Menu movement and confirmation | latch_01, wood_knock_03 |
-| Cutting | stone_fall_03, stone_fall_09 |
-| Jam | wood_creak_05 |
+- [YardSound.h](YardSound.h) обробляє кожен завершений крок симуляції. Події двох гравців зберігають позиції, чергування варіантів та обмеження частоти. [FloorAudio.cpp](FloorAudio.cpp) запускає позиційні моно-джерела. Одночасно доступні чотири короткі ефекти, три голоси натовпу, музика, окремі голоси інструмента й меню.
+- [Генератор](../../tools/build_yard_audio.py) перевіряє SHA-256 дев’яти підписаних MP3 та 73 WAV. Збирає 24 кГц PCM signed 16-bit little-endian і [таблицю](YardPlaylist.h) з тривалістю у кроках симуляції. Шість петель гостей утворюють три пари зі стиками 350 мс. [Профіль](../../audio/mix.json) задає −10 дБ для музики поверх індивідуальної корекції запису, −12 дБ для натовпу і −9 дБ для подій перед локальним масштабуванням. Рівень колонки не змінює механіку рівноваги. У +409 прибрано довгу тишу.
+- PCM готові для запуску. [Налаштування пакування](../../Config/DefaultGame.ini) включають Content/StreetCue як UFS. У пам’яті зберігається одна повна фонова композиція за раз, максимум близько 6,5 МБ. У черзі процедурної хвилі для музики — до секунди даних. Петлі натовпу й короткі звуки кешуються окремо. Завантаження нового треку синхронне, час читання слід заміряти на Linux. Зміни профілю вимагають повторної генерації. Старі cabinet.pcm і yard-crowd.pcm у новому міксі не використовуються.
+- [Джерела музики](../../audio/README.md) і [реєстр звуків](../../audio/sfx/README.md). Для зміни монтажу місії окремо запусти `python3 tools/build_street_cue.py`. Підготовка решти аудіо — `python3 tools/build_yard_audio.py`, потрібен FFmpeg. Обидві команди перезаписують відповідні похідні дані.
 
-The [SFX manifest](../../audio/sfx/manifest.json) maps those samples to authors and [CC0 source receipts](../../audio/sfx/sources.json). The [music catalog notes](../../audio/README.md) record the owner's permission for this repository. Regenerate the seven cues with `python3 tools/build_yard_audio.py` from the checkout using ffmpeg. It trims, resamples, normalizes and fades each clip. The existing floor score has its own authoring path. The current directory staging rule in `Config/DefaultGame.ini` includes the PCM files in the release.
+## Перевірки без редактора
 
-## Acceptance checks
+```bash
+python3 Tests/yard_audio.py
+mkdir -p work
+c++ -std=c++17 -Wall -Wextra -Werror Tests/yard_audio.cpp -o work/yard-audio-test
+work/yard-audio-test
+```
 
-Run `python3 tools/check_sfx.py` to validate all source recordings. Regenerate the cues twice and compare SHA-256 values. Check that each clip contains nonzero signed samples and has headroom, then package the game. At the lobby, switch modes and confirm. In play, walk toward and away from the cabinet, start the floor mission, and pause. Compare opposite-stick grinder turns with same-direction jams and listen for the corresponding contacts. Headphone balance and speaker playback are listening checks.
-
-See the [sound design brief](../../docs/SOUND.md) and [project wiki](../../wiki/README.md).
+Перевіряються покриття подій, формат і тривалості PCM, переходи, кроки, двері та скло. Збірку Unreal, баланс звуку на пристрої й час завантаження композиції перевіряти окремо на ПК.

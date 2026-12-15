@@ -3,6 +3,17 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 project="$PWD/Basa.uproject"
+game_args=()
+basic=false
+build_only=false
+for opt in "$@"; do
+    case "$opt" in
+        --yard) game_args+=(-BasaYard) ;;
+        --basic) basic=true ;;
+        --build-only) build_only=true ;;
+        *) echo "Usage: $0 [--yard] [--basic] [--build-only]" >&2; exit 2 ;;
+    esac
+done
 root=$(python3 - "$project" <<'PY'
 import configparser
 import json
@@ -36,8 +47,8 @@ PY
 editor="$root/Engine/Binaries/Linux/UnrealEditor"
 build="$root/Engine/Build/BatchFiles/Linux/Build.sh"
 bash "$build" BasaEditor Linux Development -Project="$project" -WaitMutex
-if [[ ${1:-} == --build-only ]]; then exit 0; fi
-if [[ ${1:-} != --basic ]]; then
+if "$build_only"; then exit 0; fi
+if ! "$basic"; then
     if [[ ! -s Art/Generated/SM_Sproot.fbx ]]; then
         blender -b --factory-startup --python-exit-code 1 -P Art/build.py
     fi
@@ -66,4 +77,4 @@ if [[ ${1:-} != --basic ]]; then
         grep -q STUDIO_KIT_READY Saved/Logs/BasaStudio.log
     fi
 fi
-exec "$editor" "$project" -game -windowed -ResX=1600 -ResY=900 -log
+exec "$editor" "$project" -game -windowed -ResX=1600 -ResY=900 -log "${game_args[@]}"
